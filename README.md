@@ -15,4 +15,4 @@ Kon-Fig is an open, local-first, implementation-independent specification for di
 
 The specification is the source of truth; machine-readable schemas and fixtures accompany it. A CLI or SDK is not required to understand or independently implement the standard.
 
-License: see [licensing proposal](docs/project/governance.md). Until a license is approved, no additional license grant is implied.
+License: [MIT](LICENSE). See [governance](docs/project/governance.md) for details.
