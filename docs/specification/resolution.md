@@ -7,7 +7,7 @@ description: "Deterministic validation and diagnostics"
 
 ## Resolution stages
 
-A resolver MUST validate the trusted declaration and each present layer envelope, resolve compatible schema versions, evaluate applicability and trust, compose values and bindings, normalize declared paths, validate effective values against the structural schema, and check policy before releasing results or resolving any secrets. It MUST NOT execute providers while inspecting, describing or validating configuration.
+A resolver MUST validate the trusted declaration and each present layer envelope, check that each layer's schemaVersion equals the declaration's, evaluate applicability and trust, compose values and bindings, normalize declared paths, validate effective values against the structural schema, and check policy before releasing results or resolving any secrets. It MUST NOT execute providers while inspecting, describing or validating configuration.
 
 Partial layers need not satisfy required-property constraints for the full effective schema. Invalid final values MUST block load and execution. Invalid or disallowed authored operations MUST be rejected even if later overridden when they violate format, scope or security rules.
 

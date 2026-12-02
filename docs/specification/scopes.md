@@ -37,4 +37,6 @@ A production profile does not confer authority. Restrict it separately using pol
 
 ## Environment and invocation
 
-Only trusted declaration-defined environment bindings are considered. Each binding declares a JSON Pointer and encoding (string or JSON). Missing variables contribute nothing; an empty string is a value, not absence. Invalid encoding MUST fail. Invocation overrides use the same typed document operations. Neither source bypasses validation, allowed-scope rules or policy.
+Only trusted declaration-defined environment bindings are considered. Each binding declares a JSON Pointer and encoding (string or JSON). Missing variables contribute nothing; an empty string is a value, not absence. Invalid encoding MUST fail with invalid-value. Invocation overrides use the same typed document operations. Neither source bypasses validation, allowed-scope rules or policy.
+
+In format 1, environment binding targets MUST NOT overlap: no two bindings in one declaration may target the same pointer, and no binding may target an ancestor of another binding's pointer (compared by reference tokens, so /a overlaps /a/b but not /ab). A declaration that violates this MUST be rejected with invalid-document, whether or not the variables are set. Because targets are disjoint, all present variables form a single environment layer and their iteration order cannot change the result. A later format may define an explicit order for overlapping targets.
