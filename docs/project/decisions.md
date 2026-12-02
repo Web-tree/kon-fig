@@ -18,7 +18,7 @@ The following are proposed design decisions, not historical claims.
 | Discovery | Explicit registry, project manifest, optional Git | Support non-agent and non-Git consumers |
 | Paths | Origin-relative, policy-constrained | Portable and safer |
 | Context match | Exact/segment-prefix in native v1 | Avoid cross-runtime glob ambiguity; ACS adapter retains old globs |
-| License | Proposed split CC BY/Apache | Requires approval |
+| License | MIT for the whole repository | Adopted; consistent with upstream ACS |
 | Site | Plain Markdown plus YAML metadata/navigation | No framework lock-in |
 
-Open design work: canonical registry/policy exchange format, provider-specific contracts beyond env, wire protocol, richer match language, declarative migration format, secret transport details, formal threat-model vectors, naming/package availability and license approval. These are not prerequisites to reviewing this initial draft, but unresolved normative requirements must be settled before stable release.
+Open design work: canonical registry/policy exchange format, provider-specific contracts beyond env, wire protocol, richer match language, declarative migration format, secret transport details, formal threat-model vectors, and naming/package availability. These are not prerequisites to reviewing this initial draft, but unresolved normative requirements must be settled before stable release.

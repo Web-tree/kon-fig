@@ -5,7 +5,7 @@ description: "Proposed open-standard contribution process"
 
 # Governance
 
-Kon-Fig is an early Web-tree project. The following governance and licensing terms are proposed for maintainer approval, not asserted as already adopted.
+Kon-Fig is an early Web-tree project. The license below is adopted; the remaining governance terms are proposed for maintainer approval, not asserted as already adopted.
 
 ## Decision process
 
@@ -13,7 +13,7 @@ Discuss normative changes in public GitHub issues or pull requests. Each proposa
 
 ## Licensing
 
-Proposed: CC BY 4.0 for specification prose, Apache-2.0 for machine-readable schemas, examples, fixtures and future implementation. This offers a clear documentation reuse grant and an explicit patent grant for code. Maintainers may instead select MIT consistently with the upstream ACS implementation. The repository must include full applicable license texts and clear per-directory notices before representing the project as openly licensed. This draft does not itself grant those licenses. Any upstream copied material must retain required notices.
+The entire repository — specification prose, schemas, examples, conformance fixtures, scripts and future implementation — is licensed under the [MIT License](../../LICENSE). This matches the upstream Agent Config Standard implementation, which is also MIT, so material extracted from it can be reused under the same terms. Copied upstream material must retain its copyright and permission notices. Contributions are accepted under the same license.
 
 ## Security and contributions
 

@@ -6,4 +6,4 @@ Normative changes belong in docs/specification; update related schemas and fixtu
 
 Use Markdown with YAML front matter (title, description), relative links and fenced code blocks. Keep one topic per page, stable filenames and navigation entries. Do not put secrets into examples or fixtures.
 
-See [governance](docs/project/governance.md) for the proposed decision and licensing process. Licensing awaits maintainer approval.
+See [governance](docs/project/governance.md) for the decision process. Contributions are licensed under the [MIT License](LICENSE).
