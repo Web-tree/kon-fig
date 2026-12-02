@@ -18,7 +18,7 @@ A profile does not imply support for every optional provider or integration. No 
 
 ## Test vectors
 
-The [fixture collection](../../conformance/README.md) is implementation-independent. The initial fixtures exercise composition, environment bindings and schema-version matching. Before a stable release, fixtures MUST also cover contexts, profiles, malformed JSON, pointer escaping, numeric boundaries, schema dialects, validation, unauthorized bindings, audience restrictions, identity spoofing, path containment, provider timeout and output leakage, concurrent writes and migration.
+The [fixture collection](../../conformance/README.md) is implementation-independent. The initial fixtures exercise composition, environment bindings, schema-version matching and project-ID storage mapping. Before a stable release, fixtures MUST also cover contexts, profiles, malformed JSON, pointer escaping, numeric boundaries, schema dialects, validation, unauthorized bindings, audience restrictions, identity spoofing, path containment, provider timeout and output leakage, concurrent writes and migration.
 
 ## Release gate
 
