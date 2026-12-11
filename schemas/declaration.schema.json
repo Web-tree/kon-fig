@@ -101,6 +101,15 @@
               "file",
               "folder"
             ]
+          },
+          "pathBase": {
+            "enum": [
+              "document",
+              "checkout"
+            ]
+          },
+          "pathMustExist": {
+            "type": "boolean"
           }
         }
       }
@@ -122,8 +131,17 @@
           },
           "allowEmpty": {
             "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "requiredWhen": {
+            "type": "object"
           }
         }
+      },
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
       }
     },
     "environment": {
@@ -150,6 +168,33 @@
             ]
           }
         }
+      }
+    },
+    "description": {
+      "type": "string"
+    },
+    "profiles": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]{1,64}$"
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+        "maxLength": 253
+      }
+    },
+    "requiredExtensions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+        "maxLength": 253
       }
     }
   }

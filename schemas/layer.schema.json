@@ -36,6 +36,9 @@
     },
     "bindings": {
       "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+      },
       "additionalProperties": {
         "anyOf": [
           {
@@ -52,6 +55,14 @@
               },
               "parameters": {
                 "type": "object"
+              },
+              "audience": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cacheEnv": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
               }
             }
           },
@@ -60,6 +71,14 @@
           }
         ]
       }
+    },
+    "useDefault": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/(?:[^~]|~[01])*$"
+      },
+      "uniqueItems": true
     }
   }
 }
