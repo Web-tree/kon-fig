@@ -183,21 +183,26 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
         at = chain.findIndex((entry) => entry.id === input.context);
         if (at === -1) continue;
         if (input.scope === "context-personal" && !chain[at]!.personal) {
-          diagnostics.push({
-            code: "association-required",
-            severity: "warning",
-            message: `the personal layer of context ${input.context} was not applied: this workspace is not associated with it`,
-            context: input.context,
-          });
+          // Once per context, however many of its documents (base and overlay) are skipped.
+          if (!diagnostics.some((d) => d.code === "association-required" && d.context === input.context)) {
+            diagnostics.push({
+              code: "association-required",
+              severity: "warning",
+              message: `the personal layer of context ${input.context} was not applied: this workspace is not associated with it`,
+              context: input.context,
+            });
+          }
           continue;
         }
       }
       if (input.scope === "project-personal" && request.facts !== undefined && request.facts.approvedCheckout !== true) {
-        diagnostics.push({
-          code: "association-required",
-          severity: "warning",
-          message: "the project-personal layer was not applied: this checkout is not approved for the project",
-        });
+        if (!diagnostics.some((d) => d.code === "association-required" && d.context === undefined)) {
+          diagnostics.push({
+            code: "association-required",
+            severity: "warning",
+            message: "the project-personal layer was not applied: this checkout is not approved for the project",
+          });
+        }
         continue;
       }
       applicable.push({ input, at });
@@ -310,7 +315,9 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
     const authored = layers
       .flatMap((layer) => (layer.authority === "privileged" ? Object.entries(layer.bindings ?? {}) : []))
       .filter((entry): entry is [string, Binding] => entry[1] !== null && Object.hasOwn(declaration.secrets ?? {}, entry[0]))
-      .map(([, binding]) => binding);
+      .map(([, binding]) => binding)
+      // A declared default is a binding like any other: it can have seeded a cache variable.
+      .concat(Object.values(declaration.secrets ?? {}).flatMap((secret) => (secret.default ? [secret.default] : [])));
     const full = result({
       ...identity,
       status: ready ? "ok" : "error",
@@ -375,6 +382,11 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
     }
     return { ...full, authored, declaration };
   } catch (error) {
+    // A document nested deeper than the implementation can walk is refused, not crashed on.
+    if (error instanceof RangeError) {
+      diagnostics.push({ code: "invalid-document", severity: "error", message: "a document is nested too deeply" });
+      return result({});
+    }
     if (!(error instanceof ResolutionError)) throw error;
     diagnostics.push(...error.diagnostics);
     return result({});

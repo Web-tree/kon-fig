@@ -26,5 +26,6 @@
   {"id":"root-reference-under-items-satisfied","schema":{"type":"object","required":["name"],"properties":{"children":{"type":"array","items":{"$ref":"#"}}}},"candidate":{"children":[{"name":"n"}]},"valid":true},
   {"id":"reference-to-a-property-schema-under-any-of-stays-strict","schema":{"type":"object","properties":{"a":{"type":"object","required":["x"]},"b":{"anyOf":[{"$ref":"#/properties/a"}]}}},"candidate":{"a":{},"b":{}},"valid":false},
   {"id":"reference-into-all-of-by-index","schema":{"type":"object","allOf":[{"type":"object","required":["a"]}],"properties":{"b":{"$ref":"#/allOf/0"}}},"candidate":{"b":{}},"valid":true},
-  {"id":"property-named-like-an-object-method","schema":{"type":"object","properties":{"constructor":{"type":"string"}}},"candidate":{},"valid":true}
+  {"id":"property-named-like-an-object-method","schema":{"type":"object","properties":{"constructor":{"type":"string"}}},"candidate":{},"valid":true},
+  {"id":"strict-reference-through-definitions-stays-strict","schema":{"type":"object","properties":{"a":{"type":"object","required":["q"]},"l":{"type":"array","items":{"$ref":"#/definitions/x"}}},"definitions":{"x":{"$ref":"#/properties/a"}}},"candidate":{"l":[{}]},"valid":false}
 ]

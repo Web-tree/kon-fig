@@ -7,7 +7,7 @@ import { copy, formatPointer, isObject, parsePointer, PointerError, put, type Js
 import { fail, ResolutionError, type Diagnostic } from "./types";
 
 // Where subschemas sit. Anything else under a schema object is data or an annotation, not a schema.
-const MAPS = ["properties", "patternProperties", "$defs", "dependentSchemas"];
+const MAPS = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"];
 const LISTS = ["allOf", "anyOf", "oneOf", "prefixItems"];
 const SINGLES = ["additionalProperties", "items", "contains", "propertyNames", "if", "then", "else", "not", "unevaluatedItems", "unevaluatedProperties", "contentSchema"];
 // Of those, the positions that describe the object's own structure and so stay relaxed.
@@ -48,11 +48,25 @@ function refPointer(ref: Json): string {
   }
 }
 
+/** Whether a pointer into a schema reaches a schema: every step goes through a keyword that holds one. */
+function isSchemaLocation(pointer: string): boolean {
+  const tokens = parsePointer(pointer);
+  for (let i = 0; i < tokens.length; i++) {
+    const key = tokens[i]!;
+    if (MAPS.includes(key) || LISTS.includes(key)) {
+      if (++i >= tokens.length) return false;
+    } else if (!SINGLES.includes(key)) return false;
+  }
+  return true;
+}
+
 function checkSupported(schema: Json, root: boolean): void {
   if (!isObject(schema)) return;
   for (const key of Object.keys(schema)) {
     if (UNSUPPORTED.includes(key) && !(root && key === "$id")) fail("invalid-schema", `${key} is not supported in format 1`);
-    if (key === "$ref") refPointer(schema[key] as Json);
+    if (key === "$ref" && !isSchemaLocation(refPointer(schema[key] as Json))) {
+      fail("invalid-schema", `${JSON.stringify(schema[key])} does not point at a schema`);
+    }
   }
   eachSubschema(schema, (child) => checkSupported(child, false));
 }
@@ -88,7 +102,7 @@ export function positioned(schema: JsonObject, strip: boolean): JsonObject {
     return name;
   };
   const original = fresh();
-  const strictRef = (ref: Json) => `#/$defs/${escapeToken(original)}${refPointer(ref)}`;
+  const strictRef = (ref: Json) => (refPointer(ref), `#/$defs/${escapeToken(original)}${(ref as string).slice(1)}`);
 
   /** A strict-position schema: unchanged except that its references point into the original copy. */
   const strict = (node: Json): Json => {

@@ -76,4 +76,4 @@ Where a failure could be read as more than one code:
 
 `association-required`, `context-conflict` and `cache-conflict` are always warnings. `untrusted-source`, `policy-denied` and a discarded `unknown-secret` are warnings unless the request is strict.
 
-Non-interactive resolution MUST NOT prompt, install software, migrate files or change trust. Inspection MAY return incomplete data with diagnostics, but successful load MUST return only validated data. A failed secret resolution MUST NOT release partial secret results. All limits and timeouts MUST be finite and documented.
+Non-interactive resolution MUST NOT prompt, install software, migrate files or change trust. Inspection MAY return incomplete data with diagnostics, but successful load MUST return only validated data. A failed secret resolution MUST NOT release partial secret results. All limits and timeouts MUST be finite and documented, nesting depth included: a document nested more deeply than an implementation supports is `invalid-document`.

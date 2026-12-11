@@ -246,7 +246,9 @@ export function resolveChain(
     if (byId.has(definition.id) || unusable.has(definition.id)) fail("invalid-context", `context ${definition.id} is defined twice`, { context: definition.id });
     const rules: { rule: Rule; personal: boolean; test: (subject: string) => boolean }[] = [];
     const compile = (list: Rule[] | undefined, personal: boolean, allowed: Rule["kind"][]): string | null => {
+      if (list !== undefined && !Array.isArray(list)) return "match is not a list of rules";
       for (const rule of list ?? []) {
+        if (typeof rule !== "object" || rule === null || Array.isArray(rule)) return "a rule is not an object";
         if (!allowed.includes(rule.kind)) return `a ${rule.kind} rule does not belong in the ${personal ? "personal" : "shared"} definition`;
         try {
           rules.push({ rule, personal, test: compileRule(rule, options.home) });
