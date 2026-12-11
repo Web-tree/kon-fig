@@ -57,12 +57,15 @@ export interface Request {
   supportedExtensions?: string[];
   home?: string;
   checkout?: string;
+  /** The directory the request is resolved for; workspace-relative paths use it when there is no checkout. */
+  directory?: string;
   declarationDirectory?: string;
   /** The trusted base for relative path values from the environment and the invocation. */
   overrideDirectory?: string;
 }
 
 export interface Resolution {
+  formatVersion: 1;
   status: "ok" | "error";
   ready: boolean;
   componentId?: string;
@@ -74,7 +77,7 @@ export interface Resolution {
   bindings?: EffectiveBindings;
   secrets?: Record<string, { required: boolean; bound: boolean }>;
   /** What a person still has to answer, with what an onboarding tool needs to ask and store it. */
-  missing: { pointer?: string; secret?: string; description?: string; recommendedScope?: Scope; personal?: boolean; target?: string | null }[];
+  missing: { code: string; pointer?: string; secret?: string; description?: string; recommendedScope?: Scope; personal?: boolean; target?: string | null }[];
   diagnostics: Diagnostic[];
 }
 
@@ -135,6 +138,7 @@ function authorityOf(input: LayerInput, facts: Facts | undefined): Authority {
 function resolve(request: Request, requireReady: boolean): Resolution & { authored: Binding[]; declaration?: Declaration } {
   const diagnostics: Diagnostic[] = [];
   const result = (extra: Partial<Resolution>): Resolution & { authored: Binding[] } => ({
+    formatVersion: 1,
     status: "error",
     ready: false,
     profile: request.profile ?? null,
@@ -153,13 +157,14 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
       fail("unknown-profile", `profile ${request.profile} is not registered for ${declaration.id}`);
     }
 
-    const { chain, isAncestor } = resolveChain(request.contexts?.definitions ?? [], {
+    const { chain, isAncestor, diagnostics: found } = resolveChain(request.contexts?.definitions ?? [], {
       order: request.contexts?.order,
       selection: request.contexts?.selection,
       remoteGrants: request.contexts?.remoteGrants,
       facts: request.facts,
       home: request.home,
     });
+    diagnostics.push(...found);
 
     // Which layers apply, and in what order.
     const applicable: { input: LayerInput; at: number }[] = [];
@@ -241,6 +246,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
       defaults: declaration.defaults ?? {},
       settings: declaration.settings,
       secrets: Object.keys(declaration.secrets ?? {}),
+      defaultBindings: Object.fromEntries(Object.entries(declaration.secrets ?? {}).flatMap(([name, secret]) => (secret.default ? [[name, secret.default]] : []))),
       layers,
       isAncestor,
     });
@@ -264,7 +270,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
           ? { authority: "privileged" as const, directory: request.declarationDirectory }
           : { authority: layer?.authority ?? "shared", directory: layer?.directory };
       try {
-        const resolved = resolvePathValue(value, entry, supplied, { home: request.home, checkout: request.checkout }, pointer);
+        const resolved = resolvePathValue(value, entry, supplied, { home: request.home, checkout: request.checkout, directory: request.directory }, pointer);
         put(valueAt(composed.values, tokens.slice(0, -1)) as JsonObject, tokens[tokens.length - 1]!, resolved);
       } catch (error) {
         if (!(error instanceof ResolutionError)) throw error;
@@ -288,26 +294,44 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
       bindings: composed.bindings,
       secrets: Object.fromEntries(Object.keys(required).map((name) => [name, { required: required[name]!, bound: name in composed.bindings }])),
       missing: diagnostics
-        .filter((diagnostic) => diagnostic.code === "missing-value" || diagnostic.code === "missing-binding")
-        .map((diagnostic) => {
+        .filter((diagnostic) => diagnostic.severity === "error")
+        .flatMap((diagnostic): Resolution["missing"] => {
+          // A context scope is written to the innermost context; a personal one only where its layer applies.
+          const targetOf = (scope: Scope | undefined): string | null | undefined => {
+            if (scope === "context-shared") return chain.length > 0 ? `${scope}:${chain[chain.length - 1]!.id}` : null;
+            if (scope === "context-personal") {
+              const applied = chain.findLast((entry) => entry.personal);
+              return applied ? `${scope}:${applied.id}` : null;
+            }
+            return scope;
+          };
           if (diagnostic.secret !== undefined) {
-            const description = declaration.secrets?.[diagnostic.secret]?.description;
-            return { secret: diagnostic.secret, ...(description !== undefined ? { description } : {}) };
+            if (!["missing-binding", "invalid-binding", "provider-unavailable", "policy-denied"].includes(diagnostic.code)) return [];
+            const secret = declaration.secrets?.[diagnostic.secret];
+            return [
+              {
+                code: diagnostic.code,
+                secret: diagnostic.secret,
+                ...(secret?.description !== undefined ? { description: secret.description } : {}),
+                ...(secret?.recommendedScope !== undefined ? { recommendedScope: secret.recommendedScope, target: targetOf(secret.recommendedScope) } : {}),
+              },
+            ];
           }
-          const pointer = diagnostic.pointer!;
-          const entry = declaration.settings?.[pointer];
+          const pointer = diagnostic.pointer;
+          const entry = pointer === undefined ? undefined : declaration.settings?.[pointer];
+          const answerable = diagnostic.code === "missing-value" || (entry?.pathKind !== undefined && ["path-denied", "invalid-value"].includes(diagnostic.code));
+          if (pointer === undefined || !answerable) return [];
           const tokens = parsePointer(pointer);
           const personal = Object.entries(declaration.settings ?? {}).some(([at, above]) => above.personal && isPrefix(parsePointer(at), tokens));
-          const scope = entry?.recommendedScope;
-          // A context scope is written to the innermost context; with none in effect there is no target yet.
-          const innermost = chain[chain.length - 1]?.id;
-          const target = scope === "context-shared" || scope === "context-personal" ? (innermost ? `${scope}:${innermost}` : null) : scope;
-          return {
-            pointer,
-            ...(entry?.description !== undefined ? { description: entry.description } : {}),
-            ...(scope !== undefined ? { recommendedScope: scope, target } : {}),
-            ...(personal ? { personal: true } : {}),
-          };
+          return [
+            {
+              code: diagnostic.code,
+              pointer,
+              ...(entry?.description !== undefined ? { description: entry.description } : {}),
+              ...(entry?.recommendedScope !== undefined ? { recommendedScope: entry.recommendedScope, target: targetOf(entry.recommendedScope) } : {}),
+              ...(personal ? { personal: true } : {}),
+            },
+          ];
         }),
     });
     if (requireReady && !ready) {
@@ -338,12 +362,12 @@ export const load = (request: Request): Resolution => published(resolve(request,
 export const inspect = (request: Request): Resolution => published(resolve(request, false));
 
 /** A load followed by one secret request: every named secret, or an error and none. */
-export function loadSecrets(request: Request, names: string[]): Resolution & { released?: Record<string, string> } {
+export function loadSecrets(request: Request, names: string[]): Resolution & { released?: Record<string, string>; bindingKeys?: Record<string, string | null> } {
   const resolution = resolve(request, true);
   if (resolution.status !== "ok") return published(resolution);
   try {
-    const { secrets, diagnostics } = fetchSecrets(resolution.declaration!, names, resolution.bindings!, resolution.authored, request.variables ?? {});
-    return { ...published(resolution), diagnostics: [...resolution.diagnostics, ...diagnostics], released: secrets };
+    const { secrets, bindingKeys, diagnostics } = fetchSecrets(resolution.declaration!, names, resolution.bindings!, resolution.authored, request.variables ?? {});
+    return { ...published(resolution), diagnostics: [...resolution.diagnostics, ...diagnostics], released: secrets, bindingKeys };
   } catch (error) {
     if (!(error instanceof ResolutionError)) throw error;
     return { ...published(resolution), status: "error", diagnostics: [...resolution.diagnostics, ...error.diagnostics] };

@@ -101,14 +101,15 @@ The declaration ships with the application. It says what settings exist, what th
     "/output/directory": {
       "description": "Where reports are written",
       "pathKind": "folder",
-      "pathBase": "checkout",
+      "pathBase": "workspace",
       "pathMustExist": false
     }
   },
   "secrets": {
     "uploadToken": {
       "description": "Token for the report server",
-      "required": true
+      "required": true,
+      "recommendedScope": "global"
     }
   },
   "environment": {
@@ -160,7 +161,7 @@ Ada's own settings live in her user configuration directory. Her name goes in th
 
 Ada works for Acme and keeps that work under `~/work/acme`. A context groups those folders. Its personal definition says where they are on her machine:
 
-`contexts/acme/context.me.json`:
+`personal/contexts/acme/context.me.json`:
 
 ```json
 {
@@ -175,7 +176,7 @@ Ada works for Acme and keeps that work under `~/work/acme`. A context groups tho
 }
 ```
 
-What everyone at Acme shares goes in the context's shared layer; Ada's own Acme settings, including the security-sensitive server URL, go in its personal layer.
+What everyone at Acme shares goes in the context's shared layer, in a directory that can be passed to colleagues. Ada's own Acme settings, including the security-sensitive server URL, go in its personal layer, which lives in a separate tree and is never shared.
 
 `contexts/acme/components/org.example.reportgen/config.json`:
 
@@ -192,7 +193,7 @@ What everyone at Acme shares goes in the context's shared layer; Ada's own Acme 
 }
 ```
 
-`contexts/acme/components/org.example.reportgen/config.me.json`:
+`personal/contexts/acme/components/org.example.reportgen/config.me.json`:
 
 ```json
 {
@@ -235,6 +236,7 @@ Run in `~/work/acme/quarterly`, the tool loads its configuration and gets:
 
 ```json
 {
+  "formatVersion": 1,
   "status": "ok",
   "componentId": "org.example.reportgen",
   "schemaVersion": 1,
@@ -277,14 +279,20 @@ Run in `~/work/acme/quarterly`, the tool loads its configuration and gets:
   "contexts": [
     {
       "id": "acme",
-      "via": "path"
+      "via": "path",
+      "rule": {
+        "kind": "path",
+        "operator": "prefix",
+        "value": "~/work/acme"
+      },
+      "personal": true
     }
   ],
   "diagnostics": []
 }
 ```
 
-Each value comes from the highest layer that set it, and `provenance` says which:
+Each value comes from the highest layer that set it, and `provenance` says which. `contexts` says the Acme context applies because of Ada's own path rule, which is also why its personal layer is used:
 
 - `tags` is `["acme"]`, not `["draft", "acme"]`: an array replaces the one below it.
 - `server` is merged member by member: the URL from Ada's context layer, the timeout from the project.
@@ -421,7 +429,7 @@ The result:
       "severity": "warning"
     },
     {
-      "code": "policy-denied",
+      "code": "untrusted-source",
       "pointer": "/author",
       "severity": "warning"
     },
@@ -434,7 +442,7 @@ The result:
 }
 ```
 
-The timeout applied, because a project may set it. The URL, the author and the binding did not: a project layer has shared authority, the URL is security-sensitive, the author is personal, and bindings come only from privileged layers. Each discarded operation is reported, so nothing is silent, and nothing the project wrote was run.
+The timeout applied, because a project may set it. The URL, the author and the binding did not: a project layer has shared authority, and the security-sensitive URL, the personal author and every binding can come only from privileged layers. Each discarded operation is reported, so nothing is silent, and nothing the project wrote was run.
 
 ## The first run
 
@@ -445,6 +453,7 @@ On a new machine there is no global layer and no personal context layer. Load fa
   "ready": false,
   "missing": [
     {
+      "code": "missing-value",
       "pointer": "/author",
       "description": "Name printed on each report",
       "recommendedScope": "global",
@@ -452,14 +461,18 @@ On a new machine there is no global layer and no personal context layer. Load fa
       "personal": true
     },
     {
+      "code": "missing-value",
       "pointer": "/server/url",
       "description": "Where finished reports are uploaded",
       "recommendedScope": "context-personal",
       "target": "context-personal:acme"
     },
     {
+      "code": "missing-binding",
       "secret": "uploadToken",
-      "description": "Token for the report server"
+      "description": "Token for the report server",
+      "recommendedScope": "global",
+      "target": "global"
     }
   ]
 }

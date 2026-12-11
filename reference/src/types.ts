@@ -56,7 +56,7 @@ export interface SettingMetadata {
   personal?: boolean;
   securitySensitive?: boolean;
   pathKind?: "file" | "folder";
-  pathBase?: "document" | "checkout";
+  pathBase?: "document" | "workspace";
   pathMustExist?: boolean;
 }
 
@@ -66,6 +66,9 @@ export interface SecretDeclaration {
   requiredWhen?: JsonObject;
   audience?: string;
   allowEmpty?: boolean;
+  recommendedScope?: Scope;
+  /** A binding used when no layer binds the secret. */
+  default?: Binding;
 }
 
 export interface EnvironmentBinding {

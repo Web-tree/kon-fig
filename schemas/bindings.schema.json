@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Kon-Fig secret binding",
-  "description": "One binding with the parameter schemas of the standard providers. Providers named with a dot are third-party and validated by their own schema.",
+  "description": "One binding with the parameter schemas of the standard providers. A provider this schema does not list is validated by its own schema.",
   "type": "object",
   "required": [
     "provider",
@@ -26,29 +26,6 @@
     }
   },
   "allOf": [
-    {
-      "if": {
-        "properties": {
-          "provider": {
-            "pattern": "^[^.]+$"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "provider": {
-            "enum": [
-              "env",
-              "file",
-              "dotenv",
-              "1password",
-              "keychain",
-              "command"
-            ]
-          }
-        }
-      }
-    },
     {
       "if": {
         "properties": {
@@ -170,6 +147,12 @@
         "path": {
           "type": "string",
           "minLength": 1
+        },
+        "base": {
+          "enum": [
+            "document",
+            "checkout"
+          ]
         }
       }
     },
@@ -188,6 +171,12 @@
         "name": {
           "type": "string",
           "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "base": {
+          "enum": [
+            "document",
+            "checkout"
+          ]
         }
       }
     },

@@ -23,7 +23,8 @@ export function resolvePathValue(
   value: unknown,
   metadata: SettingMetadata,
   source: PathSource,
-  place: { home?: string; checkout?: string },
+  /** `directory` is the directory the request is resolved for, used when there is no checkout. */
+  place: { home?: string; checkout?: string; directory?: string },
   pointer: string,
 ): string {
   if (typeof value !== "string" || value === "") return fail("invalid-value", `${pointer} must be a path`, { pointer });
@@ -38,8 +39,8 @@ export function resolvePathValue(
     if (source.authority !== "privileged") denied("an absolute path is not allowed from a shared source");
     return normalize(value);
   }
-  const base = metadata.pathBase === "checkout" ? place.checkout : source.directory;
-  if (!base) denied(metadata.pathBase === "checkout" ? "there is no checkout to resolve against" : "there is no trusted base to resolve against");
+  const base = metadata.pathBase === "workspace" ? (place.checkout ?? place.directory) : source.directory;
+  if (!base) denied(metadata.pathBase === "workspace" ? "there is no workspace to resolve against" : "there is no trusted base to resolve against");
   const root = normalize(base!);
   const resolved = normalize(`${root}/${value}`);
   if (source.authority === "shared" && resolved !== root && !resolved.startsWith(root === "/" ? "/" : `${root}/`)) {

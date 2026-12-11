@@ -24,6 +24,8 @@ export interface ComposeInput {
   settings?: Record<string, SettingMetadata>;
   /** Declared secret names; a binding for any other name is discarded. Omit to accept every name. */
   secrets?: string[];
+  /** Bindings the declaration supplies, which every layer's binding replaces. */
+  defaultBindings?: Record<string, Binding>;
   layers: Layer[];
   /** Whether context `a` is `b` or an ancestor of it. Needed only to report context conflicts. */
   isAncestor?: (a: string, b: string) => boolean;
@@ -79,23 +81,16 @@ export function compose(input: ComposeInput): Composed {
    * location also writes every restricted location beneath it.
    */
   const denied = (layer: Layer, tokens: string[]): "untrusted-source" | "policy-denied" | null => {
-    const applicable = meta.filter((m) => overlaps(m.tokens, tokens)).map((m) => m.entry);
-    if (layer.authority === "shared" && applicable.some((entry) => entry.securitySensitive)) return "untrusted-source";
-    const shared = layer.scope === "context-shared" || layer.scope === "project-shared";
-    if (applicable.some((entry) => (entry.allowedScopes && !entry.allowedScopes.includes(layer.scope)) || (entry.personal && shared))) {
-      return "policy-denied";
-    }
+    return restricted(layer, meta.filter((m) => overlaps(m.tokens, tokens)).map((m) => m.entry));
+  };
+  /** Lack of authority is reported before a scope restriction. */
+  const restricted = (layer: Layer, applicable: SettingMetadata[]): "untrusted-source" | "policy-denied" | null => {
+    if (layer.authority === "shared" && applicable.some((entry) => entry.securitySensitive || entry.personal)) return "untrusted-source";
+    if (applicable.some((entry) => entry.allowedScopes && !entry.allowedScopes.includes(layer.scope))) return "policy-denied";
     return null;
   };
   /** As `denied`, for a value merged into an existing object: only restrictions on it and its ancestors count. */
-  const deniedMerge = (layer: Layer, tokens: string[]) => {
-    const applicable = meta.filter((m) => isPrefix(m.tokens, tokens)).map((m) => m.entry);
-    if (layer.authority === "shared" && applicable.some((entry) => entry.securitySensitive)) return "untrusted-source";
-    const shared = layer.scope === "context-shared" || layer.scope === "project-shared";
-    return applicable.some((entry) => (entry.allowedScopes && !entry.allowedScopes.includes(layer.scope)) || (entry.personal && shared))
-      ? "policy-denied"
-      : null;
-  };
+  const deniedMerge = (layer: Layer, tokens: string[]) => restricted(layer, meta.filter((m) => isPrefix(m.tokens, tokens)).map((m) => m.entry));
   const discard = (layer: Layer, code: string, where: { pointer?: string; secret?: string }): void => {
     const what = where.pointer !== undefined ? `the operation at ${where.pointer || "the root"}` : `the binding for ${where.secret}`;
     diagnostics.push({
@@ -189,6 +184,9 @@ export function compose(input: ComposeInput): Composed {
   };
 
   seed(values, [], { scope: "declaration" });
+  for (const name of Object.keys(input.defaultBindings ?? {})) {
+    bindings[name] = { binding: copy(input.defaultBindings![name] as unknown as Json) as unknown as Binding, source: { scope: "declaration" } };
+  }
 
   for (const layer of input.layers) {
     merge(values, layer.values ?? {}, [], layer);

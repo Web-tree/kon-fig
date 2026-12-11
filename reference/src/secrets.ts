@@ -1,17 +1,47 @@
 // Secret readiness, decided without a provider, and resolution with the `env` provider.
 
 import Ajv2020 from "ajv/dist/2020";
+import { createHash } from "node:crypto";
 import bindingSchema from "../../schemas/bindings.schema.json";
-import { equal, type Json, type JsonObject } from "./json";
+import { equal, isObject, type Json, type JsonObject } from "./json";
 import { compileSchema } from "./schema";
 import { ResolutionError, type Binding, type Declaration, type Diagnostic, type Source } from "./types";
 
 /** The providers this reference offers. `file` is specified but needs a filesystem. */
 export const PROVIDERS = ["env"];
+/** The variable a session host fills with secrets it already obtained, keyed by binding key. */
+export const SESSION_VARIABLE = "KONFIG_SECRETS";
 
 const validBinding = new Ajv2020({ allErrors: true, strict: false }).compile(bindingSchema);
 
 export type EffectiveBindings = Record<string, { binding: Binding; source: Source }>;
+
+/** RFC 8785 canonical JSON, for the values a binding can hold. */
+function canonical(value: Json): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isObject(value)) {
+    const keys = Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // UTF-16 code unit order
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key] as Json)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** What identifies a binding for caching: its provider and parameters, nothing else. */
+export function bindingKey(binding: Binding): string {
+  return createHash("sha256").update(canonical({ parameters: binding.parameters, provider: binding.provider })).digest("hex");
+}
+
+/** The usable entries of the session variable: a JSON object of non-blank strings. */
+function sessionSecrets(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObject(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim() !== ""));
+  } catch {
+    return {};
+  }
+}
 
 /** Which declared secrets are required for these effective values. */
 export function requiredSecrets(declaration: Declaration, values: JsonObject): Record<string, boolean> {
@@ -22,14 +52,10 @@ export function requiredSecrets(declaration: Declaration, values: JsonObject): R
   return out;
 }
 
-/** What stops one bound secret from being fetched, as a code, or null. */
+/** What stops one bound secret from being fetched: the first check that applies, or null. */
 function bindingProblem(declaration: Declaration, name: string, binding: Binding): { code: string; message: string } | null {
-  if (!validBinding(binding)) {
-    const reservedButUnknown = !binding.provider.includes(".") && !(bindingSchema.$defs as Record<string, unknown>)[binding.provider];
-    if (reservedButUnknown) return { code: "provider-unavailable", message: `provider ${binding.provider} is not known` };
-    return { code: "invalid-binding", message: `the binding for ${name} is refused by provider ${binding.provider}` };
-  }
   if (!PROVIDERS.includes(binding.provider)) return { code: "provider-unavailable", message: `provider ${binding.provider} is not available here` };
+  if (!validBinding(binding)) return { code: "invalid-binding", message: `the binding for ${name} is refused by provider ${binding.provider}` };
   const audience = declaration.secrets?.[name]?.audience;
   if (binding.audience !== undefined && binding.audience !== audience) {
     return { code: "policy-denied", message: `the binding for ${name} is restricted to another audience` };
@@ -56,7 +82,7 @@ const sameReference = (a: Binding, b: Binding) => a.provider === b.provider && e
 
 /**
  * Every requested secret, or a ResolutionError and nothing. `authored` is every binding of the
- * snapshot's layers, which decides whether a `cacheEnv` variable could hold another secret.
+ * snapshot's privileged layers, which decides whether a `cacheEnv` variable could hold another secret.
  */
 export function resolveSecrets(
   declaration: Declaration,
@@ -64,10 +90,11 @@ export function resolveSecrets(
   bindings: EffectiveBindings,
   authored: Binding[],
   variables: Record<string, string | undefined>,
-): { secrets: Record<string, string>; diagnostics: Diagnostic[] } {
+): { secrets: Record<string, string>; bindingKeys: Record<string, string | null>; diagnostics: Diagnostic[] } {
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const secrets: Record<string, string> = {};
+  const bindingKeys: Record<string, string | null> = {};
   const error = (code: string, name: string, message: string) => errors.push({ code, severity: "error", message, secret: name });
 
   // Everything is checked before any provider is touched.
@@ -81,18 +108,26 @@ export function resolveSecrets(
   }
   if (errors.length > 0) throw new ResolutionError(errors);
 
+  const session = sessionSecrets(variables[SESSION_VARIABLE]);
   for (const name of names) {
     const { binding } = bindings[name]!;
+    const key = bindingKey(binding);
     let value: string | undefined;
+    bindingKeys[name] = key;
+    // The binding's own cache variable first, then the session variable, then the provider.
     if (binding.cacheEnv !== undefined) {
       const shared = authored.some((other) => other.cacheEnv === binding.cacheEnv && !sameReference(other, binding));
       if (shared) {
         warnings.push({ code: "cache-conflict", severity: "warning", message: `${binding.cacheEnv} is named by different bindings and was ignored`, secret: name });
       } else {
         const cached = variables[binding.cacheEnv];
-        if (cached !== undefined && cached.trim() !== "") value = cached;
+        if (cached !== undefined && cached.trim() !== "") {
+          value = cached;
+          bindingKeys[name] = null;
+        }
       }
     }
+    value ??= session[key];
     if (value === undefined) {
       value = variables[(binding.parameters as { name: string }).name];
       if (value === undefined) {
@@ -107,5 +142,5 @@ export function resolveSecrets(
     secrets[name] = value;
   }
   if (errors.length > 0) throw new ResolutionError(errors);
-  return { secrets, diagnostics: warnings };
+  return { secrets, bindingKeys, diagnostics: warnings };
 }

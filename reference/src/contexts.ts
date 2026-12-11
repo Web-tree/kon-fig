@@ -14,7 +14,7 @@ export interface ContextDefinition {
   parent?: string;
   /** Rules of the shared definition: remote and project. */
   match?: Rule[];
-  /** Rules of the personal definition: path. */
+  /** Rules of the personal definition: path and project. */
   personalMatch?: Rule[];
 }
 
@@ -34,6 +34,8 @@ export interface Selection {
 export interface ChainEntry {
   id: string;
   via: "remote" | "project" | "path" | "parent" | "explicit";
+  /** The first rule of that kind that matched; absent for `explicit` and `parent`. */
+  rule?: Rule;
   /** Whether the workspace is associated with the context, so that its personal layer applies. */
   personal: boolean;
 }
@@ -220,13 +222,50 @@ export function resolveChain(
   definitions: ContextDefinition[],
   options: { order?: string[]; facts?: Facts; home?: string; selection?: Selection; remoteGrants?: string[] } = {},
 ): { chain: ChainEntry[]; diagnostics: Diagnostic[]; isAncestor: (a: string, b: string) => boolean } {
+  const diagnostics: Diagnostic[] = [];
   const byId = new Map<string, ContextDefinition>();
+  /** Contexts whose shared definition is unusable: left out, and an error only when something names them. */
+  const unusable = new Map<string, string>();
+  const compiled = new Map<string, { rule: Rule; personal: boolean; test: (subject: string) => boolean }[]>();
+
   for (const definition of definitions) {
-    if (byId.has(definition.id)) fail("invalid-context", `context ${definition.id} is defined twice`, { context: definition.id });
+    if (byId.has(definition.id) || unusable.has(definition.id)) fail("invalid-context", `context ${definition.id} is defined twice`, { context: definition.id });
+    const rules: { rule: Rule; personal: boolean; test: (subject: string) => boolean }[] = [];
+    const compile = (list: Rule[] | undefined, personal: boolean, allowed: Rule["kind"][]): string | null => {
+      for (const rule of list ?? []) {
+        if (!allowed.includes(rule.kind)) return `a ${rule.kind} rule does not belong in the ${personal ? "personal" : "shared"} definition`;
+        try {
+          rules.push({ rule, personal, test: compileRule(rule, options.home) });
+        } catch (error) {
+          if (error instanceof PatternError) return error.message;
+          throw error;
+        }
+      }
+      return null;
+    };
+    const shared = compile(definition.match, false, ["remote", "project"]);
+    if (shared !== null) {
+      unusable.set(definition.id, shared);
+      diagnostics.push({ code: "invalid-context", severity: "warning", message: `context ${definition.id} is unavailable: ${shared}`, context: definition.id });
+      continue;
+    }
+    const kept = rules.length;
+    const personal = compile(definition.personalMatch, true, ["path", "project"]);
+    if (personal !== null) {
+      // An invalid personal definition keeps the context without its personal rules.
+      rules.length = kept;
+      diagnostics.push({ code: "invalid-context", severity: "warning", message: `the personal definition of context ${definition.id} is ignored: ${personal}`, context: definition.id });
+    }
     byId.set(definition.id, definition);
+    compiled.set(definition.id, rules);
   }
-  const lookup = (id: string, namedBy: string): ContextDefinition =>
-    byId.get(id) ?? fail("unknown-context", `${namedBy} names context ${id}, which does not exist`, { context: id });
+
+  const lookup = (id: string, namedBy: string): ContextDefinition => {
+    const found = byId.get(id);
+    if (found) return found;
+    if (unusable.has(id)) return fail("invalid-context", `${namedBy} names context ${id}, which is unusable: ${unusable.get(id)}`, { context: id });
+    return fail("unknown-context", `${namedBy} names context ${id}, which does not exist`, { context: id });
+  };
 
   /** `id` and its ancestors, outermost first. */
   const lineage = (id: string): string[] => {
@@ -253,24 +292,22 @@ export function resolveChain(
     remote: facts.remotes ?? [],
     path: facts.paths ?? [],
   };
-  // Every kind of rule that matched, per context. `via` reports the strongest: path, project, remote.
-  const matched = new Map<string, Set<Rule["kind"]>>();
+  // The first matching rule of each kind, per context, and whether a personal rule associated it.
+  const matched = new Map<string, Partial<Record<Rule["kind"], Rule>>>();
+  const associated = new Set<string>();
   if (!options.selection?.none) {
-    for (const definition of byId.values()) {
-      for (const rule of [...(definition.match ?? []), ...(definition.personalMatch ?? [])]) {
-        let test: (subject: string) => boolean;
-        try {
-          test = compileRule(rule, options.home);
-        } catch (error) {
-          if (error instanceof PatternError) fail("invalid-context", `context ${definition.id}: ${error.message}`, { context: definition.id });
-          throw error;
-        }
-        if (subjects[rule.kind].some(test)) {
-          if (!matched.has(definition.id)) matched.set(definition.id, new Set());
-          matched.get(definition.id)!.add(rule.kind);
-        }
+    for (const [id, rules] of compiled) {
+      for (const { rule, personal, test } of rules) {
+        if (!subjects[rule.kind].some(test)) continue;
+        if (!matched.has(id)) matched.set(id, {});
+        matched.get(id)![rule.kind] ??= rule;
+        // Only the context's own personal rules associate: a path, or a project in an approved checkout.
+        if (personal && (rule.kind === "path" || facts.approvedCheckout === true)) associated.add(id);
       }
     }
+  }
+  for (const id of matched.keys()) {
+    if (matched.get(id)!.remote && (options.remoteGrants ?? []).includes(id)) associated.add(id);
   }
 
   const members = new Set<string>();
@@ -292,31 +329,22 @@ export function resolveChain(
     const at = chain.indexOf(explicit);
     if (at === -1) chain.push(explicit);
     else if (!chain.slice(at + 1).some((later) => isAncestor(explicit, later))) chain.push(...chain.splice(at, 1));
+    // Selecting a context associates that context, and no other.
+    associated.add(explicit);
   }
-
-  // Association: a path match, an explicit selection, an approved checkout of a project a project
-  // rule matched, or an operator grant for remote matches. It reaches up to every ancestor.
-  const grants = options.remoteGrants ?? [];
-  const associated = new Set<string>();
-  const associate = (id: string) => {
-    for (const ancestor of lineages.get(id)!) associated.add(ancestor);
-  };
-  for (const [id, kinds] of matched) {
-    if (kinds.has("path") || (kinds.has("project") && facts.approvedCheckout) || (kinds.has("remote") && grants.includes(id))) associate(id);
-  }
-  const strongest = (id: string): ChainEntry["via"] | undefined => {
-    const kinds = matched.get(id);
-    return kinds && (["path", "project", "remote"] as const).find((kind) => kinds.has(kind));
-  };
-  if (explicit !== undefined) associate(explicit);
 
   return {
-    chain: chain.map((id) => ({
-      id,
-      via: strongest(id) ?? (id === explicit ? "explicit" : "parent"),
-      personal: associated.has(id),
-    })),
-    diagnostics: [],
+    chain: chain.map((id) => {
+      const rules = matched.get(id) ?? {};
+      const kind = (["path", "project", "remote"] as const).find((one) => rules[one]);
+      return {
+        id,
+        via: kind ?? (id === explicit ? "explicit" : "parent"),
+        ...(kind ? { rule: rules[kind]! } : {}),
+        personal: associated.has(id),
+      };
+    }),
+    diagnostics,
     isAncestor,
   };
 }

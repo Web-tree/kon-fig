@@ -107,10 +107,10 @@ describe("context-match.json", async () => {
 });
 
 describe("context-order.json", async () => {
-  const cases = await read<{ id: string; contexts: ContextDefinition[]; order?: string[]; facts?: Facts; home?: string; selection?: Selection; remoteGrants?: string[]; expected?: object[]; error?: string }[]>("context-order.json");
+  const cases = await read<{ id: string; contexts: ContextDefinition[]; order?: string[]; facts?: Facts; home?: string; selection?: Selection; remoteGrants?: string[]; expected?: { rule?: object }[]; diagnostics?: Expected[]; error?: string }[]>("context-order.json");
   for (const c of cases) {
     test(c.id, () => {
-      const run = () => resolveChain(c.contexts, { order: c.order, facts: c.facts, home: c.home, selection: c.selection, remoteGrants: c.remoteGrants }).chain;
+      const run = () => resolveChain(c.contexts, { order: c.order, facts: c.facts, home: c.home, selection: c.selection, remoteGrants: c.remoteGrants });
       if (c.error) {
         try {
           run();
@@ -120,20 +120,25 @@ describe("context-order.json", async () => {
         }
         throw new Error("expected the chain to fail");
       }
-      expect(run()).toEqual(c.expected as never);
+      const { chain, diagnostics } = run();
+      // A case states the matched rule only where that is what it is about.
+      const shown = chain.map((entry, i) => (c.expected![i]?.rule ? entry : { id: entry.id, via: entry.via, personal: entry.personal }));
+      expect(shown).toEqual(c.expected as never);
+      expect(summary(diagnostics)).toEqual(stated(c.diagnostics));
     });
   }
 });
 
 describe("profiles.json", async () => {
-  const cases = await read<{ id: string; declaredProfiles?: string[]; registeredProfiles?: string[]; profile?: string; defaults: JsonObject; layers: (Operations & { scope: LayerInput["scope"]; profile?: string })[]; expected?: JsonObject; error?: string }[]>("profiles.json");
+  const cases = await read<{ id: string; declaredProfiles?: string[]; registeredProfiles?: string[]; profile?: string; defaults: JsonObject; contexts?: Request["contexts"]; layers: (Operations & { scope: LayerInput["scope"]; profile?: string; context?: string })[]; expected?: JsonObject; error?: string }[]>("profiles.json");
   for (const c of cases) {
     test(c.id, () => {
       const result = load({
         declaration: declare({ defaults: c.defaults, profiles: c.declaredProfiles }),
         registeredProfiles: c.registeredProfiles,
         profile: c.profile,
-        layers: c.layers.map(({ scope, profile, ...operations }) => ({ scope, profile, document: envelope(operations) })),
+        contexts: c.contexts,
+        layers: c.layers.map(({ scope, profile, context, ...operations }) => ({ scope, profile, context, document: envelope(operations) })),
       });
       if (c.error) expect(errorCodes(result)).toEqual([c.error]);
       else expect(result.values).toEqual(c.expected!);
@@ -203,7 +208,7 @@ describe("secrets.json", async () => {
     layers: (Operations & { scope: LayerInput["scope"] })[];
     variables?: Record<string, string>;
     request?: string[];
-    expected: { ready: boolean; required?: Record<string, boolean>; released?: Record<string, string>; diagnostics?: Expected[] };
+    expected: { ready: boolean; required?: Record<string, boolean>; released?: Record<string, string>; bindingKeys?: Record<string, string | null>; diagnostics?: Expected[] };
   };
   for (const c of await read<Case[]>("secrets.json")) {
     test(c.id, () => {
@@ -216,6 +221,7 @@ describe("secrets.json", async () => {
       expect(result.ready).toBe(c.expected.ready);
       expect(summary(result.diagnostics)).toEqual(stated(c.expected.diagnostics));
       expect((result as { released?: object }).released).toEqual(c.expected.released as never);
+      if (c.expected.bindingKeys) expect((result as { bindingKeys?: object }).bindingKeys).toEqual(c.expected.bindingKeys);
       if (c.expected.required) {
         expect(Object.fromEntries(Object.entries(result.secrets!).map(([name, state]) => [name, state.required]))).toEqual(c.expected.required);
       }
@@ -224,10 +230,10 @@ describe("secrets.json", async () => {
 });
 
 describe("paths.json", async () => {
-  type Case = { id: string; metadata: SettingMetadata; value: unknown; source: { authority: "privileged" | "shared"; directory?: string }; home?: string; checkout?: string; expected?: string; error?: string };
+  type Case = { id: string; metadata: SettingMetadata; value: unknown; source: { authority: "privileged" | "shared"; directory?: string }; home?: string; checkout?: string; directory?: string; expected?: string; error?: string };
   for (const c of await read<Case[]>("paths.json")) {
     test(c.id, () => {
-      const run = () => resolvePathValue(c.value, c.metadata, c.source, { home: c.home, checkout: c.checkout }, "/setting");
+      const run = () => resolvePathValue(c.value, c.metadata, c.source, { home: c.home, checkout: c.checkout, directory: c.directory }, "/setting");
       if (c.error) {
         try {
           run();
