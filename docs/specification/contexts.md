@@ -64,7 +64,7 @@ A pattern is matched segment by segment:
 - `\` makes the next character literal. A trailing `\` or an unclosed `[` is invalid.
 - Every other character matches itself. Characters are Unicode code points.
 
-So `github.com/acme/*` matches `github.com/acme/web` but not `github.com/acme/platform/web`, which needs `github.com/acme/**`; and `github.com/acme/**` also matches `github.com/acme` itself. With `ignoreCase`, ASCII letters compare without regard to case under every operator; other characters always compare exactly.
+So `github.com/acme/*` matches `github.com/acme/web` but not `github.com/acme/platform/web`, which needs `github.com/acme/**`; and `github.com/acme/**` also matches `github.com/acme` itself. With `ignoreCase`, ASCII letters compare without regard to case under every operator; other characters always compare exactly. A set is taken as written, and holds an ASCII letter when it holds either case of it. Adjacent `**` segments mean the same as one. The home directory substituted for `~` is literal text, whatever characters it contains.
 
 A rule with an invalid value makes its definition document invalid. Values longer than 1024 characters MUST be rejected. Matching MUST take time bounded by a documented limit.
 
@@ -72,9 +72,9 @@ A rule with an invalid value makes its definition document invalid. Values longe
 
 A remote URL is normalized before matching:
 
-1. Reject a URL that is empty or contains whitespace, a control character, a backslash, `%`, `?` or `#`.
+1. Reject a URL that is empty or contains whitespace, a control character (U+0000–U+001F, U+007F–U+009F), a backslash, `%`, `?` or `#`.
 2. Accept the form `scheme://[userinfo@]host[:port]/path` for any scheme except `file`, and the scp-like form `[user@]host:path`. The host is a name, an IPv4 address or a bracketed IPv6 address. In the scp-like form a host of a single letter is a drive letter, not a host. Anything else, including a local path, is not a network remote and yields no fact.
-3. Lowercase the host. Drop the userinfo, including any password. Drop the port when it is the scheme's default (ssh and git+ssh 22, https 443, http 80, git 9418); otherwise keep it as `host:port`.
+3. Lowercase the host. Drop the userinfo, including any password. Reject a port written with a leading zero. Drop the port when it is the scheme's default (ssh and git+ssh 22, https 443, http 80, git 9418); otherwise keep it as `host:port`.
 4. From the path remove leading and trailing `/`, then one final `.git`. Keep its case.
 5. Reject an empty path and any empty, `.` or `..` segment.
 

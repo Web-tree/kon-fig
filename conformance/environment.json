@@ -1,101 +1,15 @@
 [
-  {
-    "id": "string-and-json-encodings",
-    "defaults": {"port": 80, "server": {"host": "localhost", "tls": false}},
-    "environment": {
-      "APP_PORT": {"pointer": "/port", "encoding": "json"},
-      "APP_HOST": {"pointer": "/server/host", "encoding": "string"}
-    },
-    "variables": {"APP_PORT": "8080", "APP_HOST": "8080.example.org"},
-    "expected": {"port": 8080, "server": {"host": "8080.example.org", "tls": false}}
-  },
-  {
-    "id": "string-encoding-does-not-coerce",
-    "defaults": {"label": "base"},
-    "environment": {"APP_LABEL": {"pointer": "/label", "encoding": "string"}},
-    "variables": {"APP_LABEL": "42"},
-    "expected": {"label": "42"}
-  },
-  {
-    "id": "missing-variable-contributes-nothing",
-    "defaults": {"port": 80},
-    "environment": {"APP_PORT": {"pointer": "/port", "encoding": "json"}},
-    "variables": {},
-    "layers": [{"values": {"port": 9000}}],
-    "expected": {"port": 9000}
-  },
-  {
-    "id": "empty-string-is-a-value",
-    "defaults": {"proxy": "auto"},
-    "environment": {"APP_PROXY": {"pointer": "/proxy", "encoding": "string"}},
-    "variables": {"APP_PROXY": ""},
-    "expected": {"proxy": ""}
-  },
-  {
-    "id": "empty-json-is-invalid",
-    "defaults": {"port": 80},
-    "environment": {"APP_PORT": {"pointer": "/port", "encoding": "json"}},
-    "variables": {"APP_PORT": ""},
-    "error": "invalid-value"
-  },
-  {
-    "id": "malformed-json-is-invalid",
-    "defaults": {"server": {}},
-    "environment": {"APP_SERVER": {"pointer": "/server", "encoding": "json"}},
-    "variables": {"APP_SERVER": "{\"tls\": tru"},
-    "error": "invalid-value"
-  },
-  {
-    "id": "json-null-is-a-value",
-    "defaults": {"proxy": "auto"},
-    "environment": {"APP_PROXY": {"pointer": "/proxy", "encoding": "json"}},
-    "variables": {"APP_PROXY": "null"},
-    "expected": {"proxy": null}
-  },
-  {
-    "id": "environment-above-authored-layers",
-    "defaults": {"port": 80},
-    "environment": {"APP_PORT": {"pointer": "/port", "encoding": "json"}},
-    "variables": {"APP_PORT": "8080"},
-    "layers": [{"values": {"port": 9000}}],
-    "expected": {"port": 8080}
-  },
-  {
-    "id": "json-object-merges-like-a-layer",
-    "defaults": {"server": {"host": "localhost", "tls": false}},
-    "environment": {"APP_SERVER": {"pointer": "/server", "encoding": "json"}},
-    "variables": {"APP_SERVER": "{\"tls\": true}"},
-    "expected": {"server": {"host": "localhost", "tls": true}}
-  },
-  {
-    "id": "identical-targets-rejected",
-    "defaults": {"port": 80},
-    "environment": {
-      "APP_PORT": {"pointer": "/port", "encoding": "json"},
-      "PORT": {"pointer": "/port", "encoding": "json"}
-    },
-    "variables": {},
-    "error": "invalid-document"
-  },
-  {
-    "id": "ancestor-target-rejected",
-    "defaults": {"server": {"host": "localhost"}},
-    "environment": {
-      "APP_SERVER": {"pointer": "/server", "encoding": "json"},
-      "APP_HOST": {"pointer": "/server/host", "encoding": "string"}
-    },
-    "variables": {"APP_HOST": "example.org"},
-    "error": "invalid-document"
-  },
-  {
-    "id": "token-prefix-is-not-ancestor",
-    "defaults": {},
-    "environment": {
-      "A": {"pointer": "/a", "encoding": "string"},
-      "AB": {"pointer": "/ab", "encoding": "string"},
-      "A_SLASH_B": {"pointer": "/a~1b", "encoding": "string"}
-    },
-    "variables": {"A": "1", "AB": "2", "A_SLASH_B": "3"},
-    "expected": {"a": "1", "ab": "2", "a/b": "3"}
-  }
+  {"id":"string-and-json-encodings","defaults":{"port":80,"server":{"host":"localhost","tls":false}},"environment":{"APP_PORT":{"pointer":"/port","encoding":"json"},"APP_HOST":{"pointer":"/server/host","encoding":"string"}},"variables":{"APP_PORT":"8080","APP_HOST":"8080.example.org"},"expected":{"port":8080,"server":{"host":"8080.example.org","tls":false}}},
+  {"id":"string-encoding-does-not-coerce","defaults":{"label":"base"},"environment":{"APP_LABEL":{"pointer":"/label","encoding":"string"}},"variables":{"APP_LABEL":"42"},"expected":{"label":"42"}},
+  {"id":"missing-variable-contributes-nothing","defaults":{"port":80},"environment":{"APP_PORT":{"pointer":"/port","encoding":"json"}},"variables":{},"layers":[{"values":{"port":9000}}],"expected":{"port":9000}},
+  {"id":"empty-string-is-a-value","defaults":{"proxy":"auto"},"environment":{"APP_PROXY":{"pointer":"/proxy","encoding":"string"}},"variables":{"APP_PROXY":""},"expected":{"proxy":""}},
+  {"id":"empty-json-is-invalid","defaults":{"port":80},"environment":{"APP_PORT":{"pointer":"/port","encoding":"json"}},"variables":{"APP_PORT":""},"error":"invalid-value"},
+  {"id":"malformed-json-is-invalid","defaults":{"server":{}},"environment":{"APP_SERVER":{"pointer":"/server","encoding":"json"}},"variables":{"APP_SERVER":"{\"tls\": tru"},"error":"invalid-value"},
+  {"id":"json-null-is-a-value","defaults":{"proxy":"auto"},"environment":{"APP_PROXY":{"pointer":"/proxy","encoding":"json"}},"variables":{"APP_PROXY":"null"},"expected":{"proxy":null}},
+  {"id":"environment-above-authored-layers","defaults":{"port":80},"environment":{"APP_PORT":{"pointer":"/port","encoding":"json"}},"variables":{"APP_PORT":"8080"},"layers":[{"values":{"port":9000}}],"expected":{"port":8080}},
+  {"id":"json-object-merges-like-a-layer","defaults":{"server":{"host":"localhost","tls":false}},"environment":{"APP_SERVER":{"pointer":"/server","encoding":"json"}},"variables":{"APP_SERVER":"{\"tls\": true}"},"expected":{"server":{"host":"localhost","tls":true}}},
+  {"id":"identical-targets-rejected","defaults":{"port":80},"environment":{"APP_PORT":{"pointer":"/port","encoding":"json"},"PORT":{"pointer":"/port","encoding":"json"}},"variables":{},"error":"invalid-document"},
+  {"id":"ancestor-target-rejected","defaults":{"server":{"host":"localhost"}},"environment":{"APP_SERVER":{"pointer":"/server","encoding":"json"},"APP_HOST":{"pointer":"/server/host","encoding":"string"}},"variables":{"APP_HOST":"example.org"},"error":"invalid-document"},
+  {"id":"token-prefix-is-not-ancestor","defaults":{},"environment":{"A":{"pointer":"/a","encoding":"string"},"AB":{"pointer":"/ab","encoding":"string"},"A_SLASH_B":{"pointer":"/a~1b","encoding":"string"}},"variables":{"A":"1","AB":"2","A_SLASH_B":"3"},"expected":{"a":"1","ab":"2","a/b":"3"}},
+  {"id":"variable-named-like-an-object-method","defaults":{"x":1},"environment":{"constructor":{"pointer":"/x","encoding":"string"}},"variables":{},"expected":{"x":1}}
 ]

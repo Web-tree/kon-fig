@@ -73,6 +73,8 @@ Inspect returns provider references verbatim. A reference is not a secret, and h
 | A path setting that does not resolve (`pointer`) | `path-denied`, `invalid-value` |
 | A required secret that is unbound, or whose binding cannot be used (`secret`) | `missing-binding`, `invalid-binding`, `provider-unavailable`, `policy-denied` |
 
+Entries for values come first, ordered as [pointer operations](composition.md#pointer-operations) are; entries for secrets follow, ordered by name.
+
 An entry also carries the `description`, the `recommendedScope`, the `personal` flag for a value, and a `target`: the scope to write the answer to.
 
 - For a recommended scope of `context-shared`, the target names the innermost context, as `context-shared:<id>`.

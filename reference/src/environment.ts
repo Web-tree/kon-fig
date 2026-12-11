@@ -21,7 +21,7 @@ export function environmentValues(
 ): JsonObject {
   const values: JsonObject = {};
   for (const [name, binding] of Object.entries(bindings)) {
-    const raw = variables[name];
+    const raw = Object.hasOwn(variables, name) ? variables[name] : undefined;
     if (raw === undefined) continue;
     let value: Json = raw;
     if (binding.encoding === "json") {

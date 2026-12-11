@@ -35,6 +35,8 @@ export interface Composed {
   values: JsonObject;
   provenance: Record<string, Source>;
   bindings: Record<string, { binding: Binding; source: Source }>;
+  /** For each tracked location, the index in `layers` of the layer that supplied it; -1 for the declaration. */
+  origins: Record<string, number>;
   diagnostics: Diagnostic[];
 }
 
@@ -47,6 +49,9 @@ const sourceOf = (layer: Layer): Source => ({
 export function compose(input: ComposeInput): Composed {
   const values = copy(input.defaults);
   const provenance = new Map<string, Source>();
+  const origins = new Map<string, number>();
+  /** The layer being applied, as an index into `input.layers`. */
+  let current = -1;
   const bindings: Composed["bindings"] = {};
   const diagnostics: Diagnostic[] = [];
   const meta = Object.entries(input.settings ?? {}).map(([pointer, entry]) => ({ tokens: parsePointer(pointer), entry }));
@@ -58,22 +63,34 @@ export function compose(input: ComposeInput): Composed {
     meta.some((m) => m.entry.atomic && m.tokens.length < tokens.length && isPrefix(m.tokens, tokens));
 
   /** Record `source` for every tracked location of `value`: leaves, empty objects and atomic roots. */
-  const seed = (value: Json, tokens: string[], source: Source): void => {
+  const track = (pointer: string, source: Source, origin: number): void => {
+    provenance.set(pointer, source);
+    origins.set(pointer, origin);
+  };
+  const seed = (value: Json, tokens: string[], source: Source, origin: number): void => {
     if (isObject(value) && !isAtomic(tokens)) {
       const keys = Object.keys(value);
-      if (keys.length === 0 && tokens.length > 0) provenance.set(formatPointer(tokens), source);
-      for (const key of keys) seed(value[key] as Json, [...tokens, key], source);
+      if (keys.length === 0 && tokens.length > 0) track(formatPointer(tokens), source, origin);
+      for (const key of keys) seed(value[key] as Json, [...tokens, key], source, origin);
     } else {
-      provenance.set(formatPointer(tokens), source);
+      track(formatPointer(tokens), source, origin);
     }
   };
   const clear = (tokens: string[]): void => {
     const pointer = formatPointer(tokens);
-    for (const key of [...provenance.keys()]) if (key === pointer || key.startsWith(`${pointer}/`)) provenance.delete(key);
+    for (const key of [...provenance.keys()]) {
+      if (key === pointer || key.startsWith(`${pointer}/`)) {
+        provenance.delete(key);
+        origins.delete(key);
+      }
+    }
   };
   /** A non-empty ordinary object is not tracked itself, so drop the entry it had while empty. */
   const untrackAncestors = (tokens: string[]): void => {
-    for (let depth = 1; depth < tokens.length; depth++) provenance.delete(formatPointer(tokens.slice(0, depth)));
+    for (let depth = 1; depth < tokens.length; depth++) {
+      provenance.delete(formatPointer(tokens.slice(0, depth)));
+      origins.delete(formatPointer(tokens.slice(0, depth)));
+    }
   };
 
   /**
@@ -111,7 +128,7 @@ export function compose(input: ComposeInput): Composed {
     put(target, key, copy(value));
     clear(tokens);
     untrackAncestors(tokens);
-    provenance.set(formatPointer(tokens), sourceOf(layer));
+    track(formatPointer(tokens), sourceOf(layer), current);
     wrote(layer, tokens);
   };
 
@@ -137,11 +154,13 @@ export function compose(input: ComposeInput): Composed {
           continue;
         }
         const saved = provenance.get(formatPointer(location));
+        const savedOrigin = origins.get(formatPointer(location));
         provenance.delete(formatPointer(location));
+        origins.delete(formatPointer(location));
         const fresh: JsonObject = {};
         merge(fresh, value, location, layer);
         if (Object.keys(fresh).length > 0) put(target, key, fresh);
-        else if (saved) provenance.set(formatPointer(location), saved);
+        else if (saved) track(formatPointer(location), saved, savedOrigin ?? -1);
       }
     }
   };
@@ -159,7 +178,7 @@ export function compose(input: ComposeInput): Composed {
     delete (parent as JsonObject)[last];
     clear(tokens);
     if (tokens.length > 1 && Object.keys(parent as JsonObject).length === 0) {
-      provenance.set(formatPointer(tokens.slice(0, -1)), sourceOf(layer));
+      track(formatPointer(tokens.slice(0, -1)), sourceOf(layer), current);
     }
   };
 
@@ -180,15 +199,16 @@ export function compose(input: ComposeInput): Composed {
     put(parent, tokens[tokens.length - 1]!, copy(fallback));
     clear(tokens);
     untrackAncestors(tokens);
-    seed(fallback, tokens, { scope: "declaration", restoredBy: sourceOf(layer) });
+    seed(fallback, tokens, { scope: "declaration", restoredBy: sourceOf(layer) }, -1);
   };
 
-  seed(values, [], { scope: "declaration" });
+  seed(values, [], { scope: "declaration" }, -1);
   for (const name of Object.keys(input.defaultBindings ?? {})) {
-    bindings[name] = { binding: copy(input.defaultBindings![name] as unknown as Json) as unknown as Binding, source: { scope: "declaration" } };
+    put(bindings as unknown as JsonObject, name, { binding: copy(input.defaultBindings![name] as unknown as Json), source: { scope: "declaration" } } as unknown as Json);
   }
 
-  for (const layer of input.layers) {
+  for (const [index, layer] of input.layers.entries()) {
+    current = index;
     merge(values, layer.values ?? {}, [], layer);
 
     const unset = layer.unset ?? [];
@@ -199,15 +219,18 @@ export function compose(input: ComposeInput): Composed {
     const operations = [
       ...unset.map((pointer) => ({ pointer, restore: false })),
       ...useDefault.map((pointer) => ({ pointer, restore: true })),
-    ].sort((a, b) => comparePointers(a.pointer, b.pointer));
-    for (const operation of operations) {
-      let tokens: string[];
+    ].map((operation) => {
+      // Checked before sorting, which compares pointers by their tokens.
       try {
-        tokens = parsePointer(operation.pointer);
+        return { ...operation, tokens: parsePointer(operation.pointer) };
       } catch (error) {
-        if (error instanceof PointerError) fail("invalid-document", error.message, { pointer: operation.pointer });
+        if (error instanceof PointerError) return fail("invalid-document", error.message, { pointer: String(operation.pointer) });
         throw error;
       }
+    });
+    operations.sort((a, b) => comparePointers(a.pointer, b.pointer));
+    for (const operation of operations) {
+      const tokens = operation.tokens;
       if (tokens.length === 0) fail("invalid-document", "a pointer operation cannot target the root", { pointer: "" });
       if (insideAtomic(tokens)) {
         fail("invalid-value", `${operation.pointer} is inside an atomic object, which changes only as a whole`, { pointer: operation.pointer });
@@ -227,7 +250,7 @@ export function compose(input: ComposeInput): Composed {
       if (layer.authority === "shared") discard(layer, "untrusted-source", { secret: name });
       else if (input.secrets && !input.secrets.includes(name)) discard(layer, "unknown-secret", { secret: name });
       else if (binding === null) delete bindings[name];
-      else bindings[name] = { binding: copy(binding as unknown as Json) as unknown as Binding, source: sourceOf(layer) };
+      else put(bindings as unknown as JsonObject, name, { binding: copy(binding as unknown as Json), source: sourceOf(layer) } as unknown as Json);
     }
   }
 
@@ -258,6 +281,7 @@ export function compose(input: ComposeInput): Composed {
     values,
     provenance: Object.fromEntries([...provenance].sort(([a], [b]) => comparePointers(a, b))),
     bindings,
+    origins: Object.fromEntries(origins),
     diagnostics,
   };
 }

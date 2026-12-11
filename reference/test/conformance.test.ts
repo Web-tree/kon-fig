@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { compose } from "../src/compose";
 import { compileRule, normalizeRemote, PatternError, resolveChain, type ContextDefinition, type Facts, type Rule, type Selection } from "../src/contexts";
 import { resolvePathValue } from "../src/paths";
-import { inspect, load, loadSecrets, type LayerInput, type Request, type Resolution } from "../src/resolve";
+import { acceptDeclaration, inspect, load, loadSecrets, type LayerInput, type Request, type Resolution } from "../src/resolve";
 import { compileValidator } from "../src/schema";
 import { ResolutionError, type Diagnostic, type JsonObject, type Layer, type Operations, type SettingMetadata } from "../src/types";
 
@@ -25,15 +25,41 @@ const envelope = (operations: Operations & { schemaVersion?: number }, schemaVer
   return { formatVersion: 1, componentId: ID, schemaVersion: own ?? schemaVersion, values: {}, ...rest };
 };
 
-type Expected = { code: string; pointer?: string; secret?: string; context?: string };
-/** Warnings and errors as the fixtures state them: the code and what it is about. */
-const summary = (diagnostics: Diagnostic[]): string[] =>
-  diagnostics
-    .filter((d) => d.severity !== "info")
-    .map((d) => JSON.stringify({ code: d.code, ...(d.pointer !== undefined ? { pointer: d.pointer } : {}), ...(d.secret !== undefined ? { secret: d.secret } : {}), ...(d.context !== undefined ? { context: d.context } : {}) }))
-    .sort();
-const stated = (diagnostics: Expected[] | undefined): string[] =>
-  (diagnostics ?? []).map((d) => JSON.stringify({ code: d.code, ...(d.pointer !== undefined ? { pointer: d.pointer } : {}), ...(d.secret !== undefined ? { secret: d.secret } : {}), ...(d.context !== undefined ? { context: d.context } : {}) })).sort();
+type Expected = { code: string; pointer?: string; secret?: string; context?: string; contexts?: string[]; scope?: string; severity?: string };
+/** A diagnostic as fixtures can state it: the code, what it is about, and which layer it concerns. */
+const shape = (d: Diagnostic): Required<Pick<Expected, "code">> & Expected => ({
+  code: d.code,
+  severity: d.severity,
+  ...(d.pointer !== undefined ? { pointer: d.pointer } : {}),
+  ...(d.secret !== undefined ? { secret: d.secret } : {}),
+  ...(d.context !== undefined ? { context: d.context } : d.layer?.context !== undefined ? { context: d.layer.context } : {}),
+  ...(d.contexts !== undefined ? { contexts: d.contexts } : {}),
+  ...(d.layer !== undefined ? { scope: d.layer.scope } : {}),
+});
+/**
+ * The warnings and errors must be exactly the stated ones, in any order. A fixture states the code
+ * and what it is about; `pointer`, `secret` and `contexts` must then match exactly, while
+ * `scope`, `context` and `severity` are compared only where the fixture states them.
+ */
+function expectDiagnostics(actual: Diagnostic[], expected: Expected[] | undefined): void {
+  const remaining = actual.filter((d) => d.severity !== "info").map(shape);
+  const unmatched: Expected[] = [];
+  for (const want of expected ?? []) {
+    const at = remaining.findIndex(
+      (got) =>
+        got.code === want.code &&
+        got.pointer === want.pointer &&
+        got.secret === want.secret &&
+        JSON.stringify(got.contexts) === JSON.stringify(want.contexts) &&
+        (want.scope === undefined || got.scope === want.scope) &&
+        (want.context === undefined || got.context === want.context) &&
+        (want.severity === undefined || got.severity === want.severity),
+    );
+    if (at === -1) unmatched.push(want);
+    else remaining.splice(at, 1);
+  }
+  expect({ missing: unmatched, unexpected: remaining }).toStrictEqual({ missing: [], unexpected: [] });
+}
 const errorCodes = (resolution: Resolution): string[] => resolution.diagnostics.filter((d) => d.severity === "error").map((d) => d.code);
 
 describe("composition.json", async () => {
@@ -46,12 +72,12 @@ describe("composition.json", async () => {
         try {
           run();
         } catch (error) {
-          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toEqual([c.error]);
+          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toStrictEqual([c.error]);
           return;
         }
         throw new Error("expected composition to fail");
       }
-      expect(run().values).toEqual(c.expected!);
+      expect(run().values).toStrictEqual(c.expected!);
     });
   }
 });
@@ -65,8 +91,8 @@ describe("environment.json", async () => {
         layers: (c.layers ?? []).map((layer) => ({ scope: "global", document: envelope(layer) })),
         variables: c.variables,
       });
-      if (c.error) expect(errorCodes(result)).toEqual([c.error]);
-      else expect(result.values).toEqual(c.expected!);
+      if (c.error) expect(errorCodes(result)).toStrictEqual([c.error]);
+      else expect(result.values).toStrictEqual(c.expected!);
     });
   }
 });
@@ -81,11 +107,11 @@ describe("schema-version.json", async () => {
         options: c.options,
       });
       if (c.error) {
-        expect(errorCodes(result)).toEqual([c.error]);
+        expect(errorCodes(result)).toStrictEqual([c.error]);
         expect(result.values).toBeUndefined();
       } else {
-        expect(result.values).toEqual(c.expected!);
-        expect(summary(result.diagnostics)).toEqual(stated(c.diagnostics));
+        expect(result.values).toStrictEqual(c.expected!);
+        expectDiagnostics(result.diagnostics, c.diagnostics);
       }
     });
   }
@@ -100,7 +126,10 @@ describe("context-match.json", async () => {
   const cases = await read<{ id: string; rule: Rule; subject?: string; home?: string; expected?: boolean; error?: string }[]>("context-match.json");
   for (const c of cases) {
     test(c.id, () => {
-      if (c.error) expect(() => compileRule(c.rule, c.home)).toThrow(PatternError);
+      if (c.error) {
+        expect(c.error).toBe("invalid-context");
+        expect(() => compileRule(c.rule, c.home)).toThrow(PatternError);
+      }
       else expect(compileRule(c.rule, c.home)(c.subject!)).toBe(c.expected!);
     });
   }
@@ -115,7 +144,7 @@ describe("context-order.json", async () => {
         try {
           run();
         } catch (error) {
-          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toEqual([c.error]);
+          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toStrictEqual([c.error]);
           return;
         }
         throw new Error("expected the chain to fail");
@@ -123,8 +152,8 @@ describe("context-order.json", async () => {
       const { chain, diagnostics } = run();
       // A case states the matched rule only where that is what it is about.
       const shown = chain.map((entry, i) => (c.expected![i]?.rule ? entry : { id: entry.id, via: entry.via, personal: entry.personal }));
-      expect(shown).toEqual(c.expected as never);
-      expect(summary(diagnostics)).toEqual(stated(c.diagnostics));
+      expect(shown).toStrictEqual(c.expected as never);
+      expectDiagnostics(diagnostics, c.diagnostics);
     });
   }
 });
@@ -140,8 +169,8 @@ describe("profiles.json", async () => {
         contexts: c.contexts,
         layers: c.layers.map(({ scope, profile, context, ...operations }) => ({ scope, profile, context, document: envelope(operations) })),
       });
-      if (c.error) expect(errorCodes(result)).toEqual([c.error]);
-      else expect(result.values).toEqual(c.expected!);
+      if (c.error) expect(errorCodes(result)).toStrictEqual([c.error]);
+      else expect(result.values).toStrictEqual(c.expected!);
     });
   }
 });
@@ -172,16 +201,60 @@ describe("authority.json", async () => {
         layers: c.layers.map(({ scope, own, authority, ...operations }) => ({ scope, own, authority, document: envelope(operations) })),
       });
       if (c.error) {
-        expect(errorCodes(result)).toEqual([c.error]);
+        expect(errorCodes(result)).toStrictEqual([c.error]);
         expect(result.values).toBeUndefined();
         return;
       }
       expect(result.status).toBe("ok");
-      expect(result.values).toEqual(c.expected!);
-      expect(summary(result.diagnostics)).toEqual(stated(c.diagnostics));
+      expect(result.values).toStrictEqual(c.expected!);
+      expectDiagnostics(result.diagnostics, c.diagnostics);
       if (c.expectedBindings) {
-        expect(Object.fromEntries(Object.entries(result.bindings!).map(([name, bound]) => [name, bound.binding]))).toEqual(c.expectedBindings as never);
+        expect(Object.fromEntries(Object.entries(result.bindings!).map(([name, bound]) => [name, bound.binding]))).toStrictEqual(c.expectedBindings as never);
       }
+    });
+  }
+});
+
+describe("declaration.json", async () => {
+  const cases = await read<{ id: string; declaration: Record<string, unknown>; supportedExtensions?: string[]; error?: string }[]>("declaration.json");
+  for (const c of cases) {
+    test(c.id, () => {
+      const { schema, ...rest } = c.declaration;
+      const declaration = { ...declare({}), ...(schema !== undefined ? { schema } : {}), ...rest };
+      let codes: string[] = [];
+      try {
+        acceptDeclaration(declaration, c.supportedExtensions);
+      } catch (error) {
+        if (!(error instanceof ResolutionError)) throw error;
+        codes = error.diagnostics.map((d) => d.code);
+      }
+      expect(codes).toStrictEqual(c.error ? [c.error] : []);
+    });
+  }
+});
+
+describe("context-conflict.json", async () => {
+  type Case = {
+    id: string;
+    contexts: ContextDefinition[];
+    facts?: Facts;
+    selection?: Selection;
+    defaults?: JsonObject;
+    settings?: object;
+    layers: (Operations & { scope: LayerInput["scope"]; context: string })[];
+    expected: JsonObject;
+    diagnostics?: Expected[];
+  };
+  for (const c of await read<Case[]>("context-conflict.json")) {
+    test(c.id, () => {
+      const result = load({
+        declaration: declare({ defaults: c.defaults, settings: c.settings }),
+        contexts: { definitions: c.contexts, selection: c.selection },
+        facts: c.facts,
+        layers: c.layers.map(({ scope, context, ...operations }) => ({ scope, context, document: envelope(operations) })),
+      });
+      expect(result.values).toStrictEqual(c.expected);
+      expectDiagnostics(result.diagnostics, c.diagnostics);
     });
   }
 });
@@ -196,7 +269,7 @@ describe("relaxed-validation.json", async () => {
 describe("validation.json", async () => {
   const cases = await read<{ id: string; schema: JsonObject; value: JsonObject; diagnostics: Expected[] }[]>("validation.json");
   for (const c of cases) {
-    test(c.id, () => expect(summary(compileValidator({ $schema: DIALECT, ...c.schema }).full(c.value))).toEqual(stated(c.diagnostics)));
+    test(c.id, () => expectDiagnostics(compileValidator({ $schema: DIALECT, ...c.schema }).full(c.value), c.diagnostics));
   }
 });
 
@@ -219,11 +292,13 @@ describe("secrets.json", async () => {
       };
       const result = c.request ? loadSecrets(request, c.request) : inspect(request);
       expect(result.ready).toBe(c.expected.ready);
-      expect(summary(result.diagnostics)).toEqual(stated(c.expected.diagnostics));
-      expect((result as { released?: object }).released).toEqual(c.expected.released as never);
-      if (c.expected.bindingKeys) expect((result as { bindingKeys?: object }).bindingKeys).toEqual(c.expected.bindingKeys);
+      // A secret request either releases everything asked for, or fails.
+      if (c.request) expect(result.status).toBe(c.expected.released ? "ok" : "error");
+      expectDiagnostics(result.diagnostics, c.expected.diagnostics);
+      expect((result as { released?: object }).released).toStrictEqual(c.expected.released as never);
+      if (c.expected.bindingKeys) expect((result as { bindingKeys?: object }).bindingKeys).toStrictEqual(c.expected.bindingKeys);
       if (c.expected.required) {
-        expect(Object.fromEntries(Object.entries(result.secrets!).map(([name, state]) => [name, state.required]))).toEqual(c.expected.required);
+        expect(Object.fromEntries(Object.entries(result.secrets!).map(([name, state]) => [name, state.required]))).toStrictEqual(c.expected.required);
       }
     });
   }
@@ -238,7 +313,7 @@ describe("paths.json", async () => {
         try {
           run();
         } catch (error) {
-          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toEqual([c.error]);
+          expect((error as ResolutionError).diagnostics.map((d) => d.code)).toStrictEqual([c.error]);
           return;
         }
         throw new Error("expected the path to be refused");
@@ -262,14 +337,14 @@ describe("resolution.json", async () => {
       void id;
       const request: Request = { ...rest, declaration: file.declarations[declaration] };
       const result = secrets ? loadSecrets(request, secrets) : load(request);
-      expect(summary(result.diagnostics)).toEqual(stated(expected.diagnostics));
+      expectDiagnostics(result.diagnostics, expected.diagnostics);
       expect(result.status).toBe(expected.status as never);
       if (expected.status === "error") expect(result.values).toBeUndefined();
-      if (expected.values) expect(result.values).toEqual(expected.values);
-      if (expected.provenance) expect(result.provenance).toEqual(expected.provenance as never);
-      if (expected.contexts) expect(result.contexts).toEqual(expected.contexts as never);
-      if (expected.released) expect((result as { released?: object }).released).toEqual(expected.released);
-      if (expected.missing) expect(inspect(request).missing).toEqual(expected.missing as never);
+      if (expected.values) expect(result.values).toStrictEqual(expected.values);
+      if (expected.provenance) expect(result.provenance).toStrictEqual(expected.provenance as never);
+      if (expected.contexts) expect(result.contexts).toStrictEqual(expected.contexts as never);
+      if (expected.released) expect((result as { released?: object }).released).toStrictEqual(expected.released);
+      if (expected.missing) expect(inspect(request).missing).toStrictEqual(expected.missing as never);
     });
   }
 });

@@ -8,7 +8,7 @@ The repository's [reference resolver](../reference/README.md) runs all of them w
 
 - **Fragments.** Most cases give only the parts they exercise. The runner wraps them: a declaration with a 2020-12 object schema, and layer envelopes with the declaration's component ID and schema version.
 - **Layers** list their operations (`values`, `unset`, `useDefault`, `bindings`) and, where it matters, a `scope`. Where a case gives no scope, the layers are privileged and apply in the order listed. Where it gives scopes, the resolver decides which layers apply and orders them itself; cases deliberately list them out of order.
-- **Diagnostics** are stated as the code and what it is about (`pointer`, `secret` or `context`). A case's `diagnostics` is the complete set of warnings and errors expected, in any order; a case without the member expects none.
+- **Diagnostics** are stated as the code and what it is about (`pointer`, `secret`, or the `contexts` of a conflict). A case's `diagnostics` is the complete set of warnings and errors expected, in any order; a case without the member expects none. Where a case also states the `scope` or `context` of the layer concerned, or the `severity`, that must match too.
 - **`error`** names the code of the one error that fails the case. A failed load returns no values.
 
 ## Files
@@ -18,10 +18,12 @@ The repository's [reference resolver](../reference/README.md) runs all of them w
 | composition.json | Merge, null, unset, default restoration, atomic objects, pointer escaping and order | `defaults`, `atomic` pointers, `layers` |
 | environment.json | Environment bindings: encodings, missing and empty variables, overlapping targets | `defaults`, `environment` (the declaration's map), `variables`, `layers` |
 | schema-version.json | Layer and declaration schema versions, and the `allowFutureSchema` option | `declarationSchemaVersion`, `layers` with `schemaVersion`, `options` |
+| declaration.json | Accepting a declaration: format, dialect, envelope, schema support, defaults, metadata consistency, extensions | `declaration`, a set of members laid over a minimal valid declaration; `supportedExtensions` |
 | project-id.json | Project-ID grammar and its storage location | `projectId`; `expectedPath` relative to components/<component-id>/ |
 | remote-normalization.json | Remote URL normalization | `url`; `expected` is the normalized remote, or null when the URL yields no fact |
 | context-match.json | Rule operators and glob patterns | `rule`, `subject`, `home`; `expected` is whether it matches |
 | context-order.json | Which contexts are in effect, their order, why, and whether the personal layer applies | `contexts` (each with `match`, the shared definition's rules, and `personalMatch`, the personal one's), `order`, `facts`, `selection`, `remoteGrants`; `expected` is the chain. An entry states `rule` only where the case is about it |
+| context-conflict.json | Unrelated contexts writing the same place | `contexts`, `facts`, `selection`, `layers` with `scope` and `context`; `diagnostics` name both contexts |
 | profiles.json | Profile registration and overlay order | `declaredProfiles`, `registeredProfiles`, `profile`, `contexts`, `layers` with `scope`, `context` and `profile` |
 | authority.json | What each source may contribute; discarded operations; strict mode | `settings`, `secrets`, `layers` with `scope`, `own` and `authority`, `facts`, `options`; `expectedBindings` |
 | relaxed-validation.json | Relaxed validation of defaults and single layers | `schema`, `candidate`, `valid` |
