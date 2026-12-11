@@ -7,7 +7,7 @@ import layerSchema from "../../schemas/layer.schema.json";
 import { compose } from "./compose";
 import { resolveChain, type ChainEntry, type ContextDefinition, type Facts, type Selection } from "./contexts";
 import { checkEnvironmentBindings, environmentValues } from "./environment";
-import { formatPointer, isPrefix, parsePointer, put, valueAt, type Json, type JsonObject } from "./json";
+import { comparePointers, formatPointer, isObject, isPrefix, parsePointer, put, valueAt, type Json, type JsonObject } from "./json";
 import { resolvePathValue } from "./paths";
 import { compileSchema, compileValidator, type Validator } from "./schema";
 import { requiredSecrets, resolveSecrets as fetchSecrets, secretReadiness, type EffectiveBindings } from "./secrets";
@@ -25,9 +25,18 @@ import {
   type Source,
 } from "./types";
 
-const ajv = new Ajv2020({ allErrors: true, strict: false });
+const ajv = new Ajv2020({ allErrors: true, strict: false, ownProperties: true });
 const validDeclaration = ajv.compile(declarationSchema);
 const validLayer = ajv.compile(layerSchema);
+/** Invocation overrides: the operation members of a layer, without its envelope. */
+const validOverrides = ajv.compile({
+  type: "object",
+  additionalProperties: false,
+  properties: Object.fromEntries(["values", "unset", "useDefault", "bindings"].map((member) => [member, (layerSchema.properties as Record<string, unknown>)[member]])),
+});
+/** An unknown format version or schema dialect is unsupported, whatever else is wrong with the document. */
+const unsupported = (errors: { instancePath: string }[]) => errors.some((error) => error.instancePath === "/formatVersion" || error.instancePath === "/schema/$schema");
+const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined);
 
 export interface LayerInput {
   scope: Exclude<Scope, "declaration" | "environment" | "invocation">;
@@ -95,8 +104,7 @@ const RANK: Record<LayerInput["scope"], number> = {
 export function acceptDeclaration(input: unknown, supportedExtensions: string[] = []): { declaration: Declaration; validator: Validator } {
   if (!validDeclaration(input)) {
     const first = validDeclaration.errors![0]!;
-    const format = first.instancePath === "/formatVersion" ? "unsupported-format" : "invalid-document";
-    fail(format, `declaration${first.instancePath} ${first.message}`);
+    fail(unsupported(validDeclaration.errors!) ? "unsupported-format" : "invalid-document", `declaration${first.instancePath} ${first.message}`);
   }
   const declaration = input as unknown as Declaration;
   for (const extension of declaration.requiredExtensions ?? []) {
@@ -212,7 +220,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
       const where = { layer: { scope: input.scope, ...(input.context ? { context: input.context } : {}) } as Source };
       if (!validLayer(input.document)) {
         const first = validLayer.errors![0]!;
-        fail(first.instancePath === "/formatVersion" ? "unsupported-format" : "invalid-document", `the ${input.scope} layer${first.instancePath} ${first.message}`, where);
+        fail(unsupported(validLayer.errors!) ? "unsupported-format" : "invalid-document", `the ${input.scope} layer${first.instancePath} ${first.message}`, where);
       }
       const document = input.document as unknown as LayerDocument;
       if (document.componentId !== declaration.id) fail("invalid-document", `the ${input.scope} layer is for component ${document.componentId}`, where);
@@ -240,7 +248,13 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
     if (Object.keys(environment).length > 0) {
       layers.push({ scope: "environment", authority: "privileged", values: environment, directory: request.overrideDirectory });
     }
-    if (request.overrides) layers.push({ scope: "invocation", authority: "privileged", ...request.overrides, directory: request.overrideDirectory });
+    if (request.overrides) {
+      if (!validOverrides(request.overrides)) {
+        const first = validOverrides.errors![0]!;
+        fail("invalid-document", `the invocation overrides${first.instancePath} ${first.message}`, { layer: { scope: "invocation" } });
+      }
+      layers.push({ scope: "invocation", authority: "privileged", ...request.overrides, directory: request.overrideDirectory });
+    }
 
     const composed = compose({
       defaults: declaration.defaults ?? {},
@@ -260,15 +274,24 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
     // Path settings become absolute paths, resolved against whoever supplied the winning value.
     for (const [pointer, entry] of Object.entries(declaration.settings ?? {})) {
       if (entry.pathKind === undefined) continue;
+      if (!isObject(valueAt(composed.values, parsePointer(pointer).slice(0, -1)))) continue;
       const tokens = parsePointer(pointer);
       const value = valueAt(composed.values, tokens);
       if (value === undefined) continue;
-      const source = composed.provenance[pointer];
-      const layer = layers.find((one) => source && one.scope === source.scope && one.context === source.context && one.profile === source.profile);
+      // The value is tracked at its own location, or at the nearest ancestor that was set as a whole
+      // (an atomic object, or a value that turned out to hold this location).
+      let origin: number | undefined;
+      for (let depth = tokens.length; depth >= 0 && origin === undefined; depth--) {
+        const at = formatPointer(tokens.slice(0, depth));
+        if (Object.hasOwn(composed.origins, at)) origin = composed.origins[at];
+      }
+      // Whoever supplied it: the declaration, or that exact layer. With no record, assume the least.
       const supplied =
-        !source || source.scope === "declaration"
+        origin === -1
           ? { authority: "privileged" as const, directory: request.declarationDirectory }
-          : { authority: layer?.authority ?? "shared", directory: layer?.directory };
+          : origin === undefined
+            ? { authority: "shared" as const, directory: undefined }
+            : { authority: layers[origin]!.authority, directory: layers[origin]!.directory };
       try {
         const resolved = resolvePathValue(value, entry, supplied, { home: request.home, checkout: request.checkout, directory: request.directory }, pointer);
         put(valueAt(composed.values, tokens.slice(0, -1)) as JsonObject, tokens[tokens.length - 1]!, resolved);
@@ -283,7 +306,11 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
 
     const required = requiredSecrets(declaration, composed.values);
     const ready = !diagnostics.some((diagnostic) => diagnostic.severity === "error");
-    const authored = layers.flatMap((layer) => (layer.authority === "privileged" ? Object.values(layer.bindings ?? {}) : [])).filter((b): b is Binding => b !== null);
+    // Bindings that were considered: from privileged layers, for declared secrets. Discarded ones do not count.
+    const authored = layers
+      .flatMap((layer) => (layer.authority === "privileged" ? Object.entries(layer.bindings ?? {}) : []))
+      .filter((entry): entry is [string, Binding] => entry[1] !== null && Object.hasOwn(declaration.secrets ?? {}, entry[0]))
+      .map(([, binding]) => binding);
     const full = result({
       ...identity,
       status: ready ? "ok" : "error",
@@ -292,7 +319,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
       provenance: composed.provenance,
       contexts: chain,
       bindings: composed.bindings,
-      secrets: Object.fromEntries(Object.keys(required).map((name) => [name, { required: required[name]!, bound: name in composed.bindings }])),
+      secrets: Object.fromEntries(Object.keys(required).map((name) => [name, { required: required[name]!, bound: Object.hasOwn(composed.bindings, name) }])),
       missing: diagnostics
         .filter((diagnostic) => diagnostic.severity === "error")
         .flatMap((diagnostic): Resolution["missing"] => {
@@ -307,7 +334,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
           };
           if (diagnostic.secret !== undefined) {
             if (!["missing-binding", "invalid-binding", "provider-unavailable", "policy-denied"].includes(diagnostic.code)) return [];
-            const secret = declaration.secrets?.[diagnostic.secret];
+            const secret = own(declaration.secrets, diagnostic.secret);
             return [
               {
                 code: diagnostic.code,
@@ -318,7 +345,7 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
             ];
           }
           const pointer = diagnostic.pointer;
-          const entry = pointer === undefined ? undefined : declaration.settings?.[pointer];
+          const entry = pointer === undefined ? undefined : own(declaration.settings, pointer);
           const answerable = diagnostic.code === "missing-value" || (entry?.pathKind !== undefined && ["path-denied", "invalid-value"].includes(diagnostic.code));
           if (pointer === undefined || !answerable) return [];
           const tokens = parsePointer(pointer);
@@ -332,6 +359,12 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
               ...(personal ? { personal: true } : {}),
             },
           ];
+        })
+        .sort((a, b) => {
+          // Values first, in pointer order; then secrets by name.
+          if (a.pointer !== undefined && b.pointer !== undefined) return comparePointers(a.pointer, b.pointer);
+          if (a.pointer !== undefined || b.pointer !== undefined) return a.pointer !== undefined ? -1 : 1;
+          return a.secret! < b.secret! ? -1 : a.secret! > b.secret! ? 1 : 0;
         }),
     });
     if (requireReady && !ready) {
@@ -370,6 +403,6 @@ export function loadSecrets(request: Request, names: string[]): Resolution & { r
     return { ...published(resolution), diagnostics: [...resolution.diagnostics, ...diagnostics], released: secrets, bindingKeys };
   } catch (error) {
     if (!(error instanceof ResolutionError)) throw error;
-    return { ...published(resolution), status: "error", diagnostics: [...resolution.diagnostics, ...error.diagnostics] };
+    return { ...published(resolution), status: "error", ready: resolution.ready, diagnostics: [...resolution.diagnostics, ...error.diagnostics] };
   }
 }

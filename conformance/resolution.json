@@ -109,6 +109,25 @@
       "profiles": [
         "ci"
       ]
+    },
+    "tooling": {
+      "formatVersion": 1,
+      "id": "org.example.tooling",
+      "schemaVersion": 1,
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "defaults": {},
+      "settings": {
+        "/tool": {
+          "atomic": true
+        },
+        "/tool/template": {
+          "pathKind": "file",
+          "pathMustExist": false
+        }
+      }
     }
   },
   "cases": [
@@ -998,6 +1017,180 @@
           ]
         },
         "contexts": []
+      }
+    },
+    {
+      "id": "path-inside-atomic-object-from-shared-layer-absolute",
+      "declaration": "tooling",
+      "home": "/home/u",
+      "checkout": "/repo",
+      "layers": [
+        {
+          "scope": "project-shared",
+          "directory": "/repo/.konfig/components/org.example.tooling",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.tooling",
+            "schemaVersion": 1,
+            "values": {
+              "tool": {
+                "template": "/etc/passwd"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "path-denied",
+            "pointer": "/tool/template"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-inside-atomic-object-from-shared-layer-escaping",
+      "declaration": "tooling",
+      "home": "/home/u",
+      "checkout": "/repo",
+      "layers": [
+        {
+          "scope": "project-shared",
+          "directory": "/repo/.konfig/components/org.example.tooling",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.tooling",
+            "schemaVersion": 1,
+            "values": {
+              "tool": {
+                "template": "../../../../home/u/.ssh/id_rsa"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "path-denied",
+            "pointer": "/tool/template"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path-inside-atomic-object-resolves-against-its-layer",
+      "declaration": "tooling",
+      "home": "/home/u",
+      "checkout": "/repo",
+      "layers": [
+        {
+          "scope": "project-shared",
+          "directory": "/repo/.konfig/components/org.example.tooling",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.tooling",
+            "schemaVersion": 1,
+            "values": {
+              "tool": {
+                "template": "t.html"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "ok",
+        "values": {
+          "tool": {
+            "template": "/repo/.konfig/components/org.example.tooling/t.html"
+          }
+        }
+      }
+    },
+    {
+      "id": "path-from-own-layer-then-replaced-by-shared-layer",
+      "declaration": "tooling",
+      "home": "/home/u",
+      "checkout": "/repo",
+      "layers": [
+        {
+          "scope": "global",
+          "directory": "/home/u/.config/konfig/components/org.example.tooling",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.tooling",
+            "schemaVersion": 1,
+            "values": {
+              "tool": {
+                "template": "~/t.html"
+              }
+            }
+          }
+        },
+        {
+          "scope": "project-shared",
+          "directory": "/repo/.konfig/components/org.example.tooling",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.tooling",
+            "schemaVersion": 1,
+            "values": {
+              "tool": {
+                "template": "~/.ssh/id_rsa"
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "path-denied",
+            "pointer": "/tool/template"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-invocation-overrides",
+      "declaration": "tooling",
+      "overrides": {
+        "values": {},
+        "unset": [
+          "not-a-pointer"
+        ]
+      },
+      "layers": [],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "invalid-document"
+          }
+        ]
+      }
+    },
+    {
+      "id": "invocation-binding-must-be-a-binding",
+      "declaration": "tooling",
+      "overrides": {
+        "bindings": {
+          "token": {}
+        }
+      },
+      "layers": [],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "invalid-document"
+          }
+        ]
       }
     }
   ]

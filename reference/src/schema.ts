@@ -3,97 +3,163 @@
 // schema describes the object's own structure, and kept under conditions and alternatives.
 
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020";
-import { copy, formatPointer, isObject, parsePointer, valueAt, type Json, type JsonObject } from "./json";
-import { fail, type Diagnostic } from "./types";
+import { copy, formatPointer, isObject, parsePointer, PointerError, put, type Json, type JsonObject } from "./json";
+import { fail, ResolutionError, type Diagnostic } from "./types";
 
-const RELAXED_KEYWORDS = ["required", "dependentRequired", "minProperties"];
-/** Keywords whose subschemas keep the relaxed position: each maps to how its children are reached. */
-const MAP_KEYWORDS = ["properties", "patternProperties"];
-const LIST_KEYWORDS = ["allOf"];
-const SINGLE_KEYWORDS = ["additionalProperties", "then", "else"];
+// Where subschemas sit. Anything else under a schema object is data or an annotation, not a schema.
+const MAPS = ["properties", "patternProperties", "$defs", "dependentSchemas"];
+const LISTS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+const SINGLES = ["additionalProperties", "items", "contains", "propertyNames", "if", "then", "else", "not", "unevaluatedItems", "unevaluatedProperties", "contentSchema"];
+// Of those, the positions that describe the object's own structure and so stay relaxed.
+const RELAXED_MAPS = ["properties", "patternProperties"];
+const RELAXED_LISTS = ["allOf"];
+const RELAXED_SINGLES = ["additionalProperties", "then", "else"];
 const UNSUPPORTED = ["$id", "$anchor", "$dynamicRef", "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor"];
 
-function checkSupported(schema: Json, root: boolean): void {
-  if (Array.isArray(schema)) return schema.forEach((item) => checkSupported(item, false));
-  if (!isObject(schema)) return;
-  for (const key of Object.keys(schema)) {
-    if (UNSUPPORTED.includes(key) && !(root && key === "$id")) fail("invalid-schema", `${key} is not supported in format 1`);
-    if (key === "$ref" && (typeof schema[key] !== "string" || !/^#(\/.*)?$/.test(schema[key] as string))) {
-      fail("invalid-schema", `only local JSON Pointer references are supported, not ${JSON.stringify(schema[key])}`);
-    }
-    // A property named like a keyword is data, not a keyword: `properties` holds names, not schemas.
-    if (key === "properties" || key === "patternProperties" || key === "$defs" || key === "dependentSchemas") {
-      if (isObject(schema[key])) for (const child of Object.values(schema[key] as JsonObject)) checkSupported(child as Json, false);
-    } else if (!["enum", "const", "default", "examples", "required", "dependentRequired"].includes(key)) {
-      checkSupported(schema[key] as Json, false);
-    }
+// Keywords whose object or array value is data to validate against. Any other keyword with such a
+// value is an annotation (`examples`, an `x-` keyword): it cannot affect validation, and is left
+// out of what the validator compiles so that nothing inside it is mistaken for a schema.
+const DATA = ["enum", "const", "default", "required", "dependentRequired", "type"];
+const isAnnotation = (key: string, value: Json) => (isObject(value) || Array.isArray(value)) && !DATA.includes(key);
+
+/** The requirement keywords of a relaxed position, renamed so that a failure is recognised by its keyword. */
+const REQUIRED = "konfigRequired";
+const DEPENDENT_REQUIRED = "konfigDependentRequired";
+
+/** Applies `visit` to every subschema directly under `node`. */
+function eachSubschema(node: JsonObject, visit: (child: Json, keyword: string) => void): void {
+  for (const key of Object.keys(node)) {
+    const value = node[key] as Json;
+    if (MAPS.includes(key) && isObject(value)) for (const name of Object.keys(value)) visit(value[name] as Json, key);
+    else if (LISTS.includes(key) && Array.isArray(value)) for (const item of value) visit(item, key);
+    else if (SINGLES.includes(key)) visit(value, key);
   }
 }
 
-const PREFIX = "konfig-position-";
+function refPointer(ref: Json): string {
+  if (typeof ref !== "string" || !/^#(\/.*)?$/.test(ref)) return fail("invalid-schema", `only local JSON Pointer references are supported, not ${JSON.stringify(ref)}`);
+  try {
+    const pointer = decodeURIComponent(ref.slice(1));
+    parsePointer(pointer);
+    return pointer;
+  } catch (error) {
+    if (error instanceof URIError || error instanceof PointerError) return fail("invalid-schema", `${JSON.stringify(ref)} is not a valid reference`);
+    throw error;
+  }
+}
+
+function checkSupported(schema: Json, root: boolean): void {
+  if (!isObject(schema)) return;
+  for (const key of Object.keys(schema)) {
+    if (UNSUPPORTED.includes(key) && !(root && key === "$id")) fail("invalid-schema", `${key} is not supported in format 1`);
+    if (key === "$ref") refPointer(schema[key] as Json);
+  }
+  eachSubschema(schema, (child) => checkSupported(child, false));
+}
+
+/** The schema at a pointer into a schema document, walking arrays by index as well as objects. */
+function schemaAt(root: Json, pointer: string): Json | undefined {
+  let current: Json | undefined = root;
+  for (const token of parsePointer(pointer)) {
+    if (Array.isArray(current)) current = /^(0|[1-9][0-9]*)$/.test(token) ? current[Number(token)] : undefined;
+    else if (isObject(current)) current = Object.hasOwn(current, token) ? current[token] : undefined;
+    else return undefined;
+  }
+  return current;
+}
+
+const escapeToken = (token: string) => token.replace(/~/g, "~0").replace(/\//g, "~1");
 
 /**
- * A schema equivalent to `schema` in which every subschema in a relaxed position lives either
- * inline or in a generated `$defs` entry, and, when `strip` is set, has lost the relaxed keywords.
- * With `strip` unset the result validates exactly as the original, which lets a failure of one of
- * those keywords be recognised by where it sits.
+ * A schema equivalent to `schema`, rebuilt so that positions are explicit:
+ * - the untouched original sits under one generated `$defs` entry, and every reference from a
+ *   strict position points into it;
+ * - every subschema in a relaxed position is inline or in its own generated `$defs` entry, where
+ *   `required` and `dependentRequired` are renamed (or, with `strip`, dropped along with
+ *   `minProperties`).
  */
 export function positioned(schema: JsonObject, strip: boolean): JsonObject {
+  const taken = new Set(isObject(schema.$defs) ? Object.keys(schema.$defs) : []);
+  let counter = 0;
+  const fresh = (): string => {
+    let name: string;
+    do name = `konfig-position-${counter++}`;
+    while (taken.has(name));
+    return name;
+  };
+  const original = fresh();
+  const strictRef = (ref: Json) => `#/$defs/${escapeToken(original)}${refPointer(ref)}`;
+
+  /** A strict-position schema: unchanged except that its references point into the original copy. */
+  const strict = (node: Json): Json => {
+    if (!isObject(node)) return node;
+    const out: JsonObject = {};
+    for (const key of Object.keys(node)) {
+      const value = node[key] as Json;
+      if (key === "$ref") out[key] = strictRef(value);
+      else if (MAPS.includes(key) && isObject(value)) {
+        const mapped: JsonObject = {};
+        for (const name of Object.keys(value)) put(mapped, name, strict(value[name] as Json));
+        out[key] = mapped;
+      } else if (LISTS.includes(key) && Array.isArray(value)) out[key] = value.map(strict);
+      else if (SINGLES.includes(key)) out[key] = strict(value);
+      else if (!isAnnotation(key, value)) out[key] = copy(value);
+    }
+    return out;
+  };
+
   const defs: JsonObject = {};
   const names = new Map<string, string>();
-  const existing = isObject(schema.$defs) ? Object.keys(schema.$defs) : [];
   const nameFor = (pointer: string): string => {
     let name = names.get(pointer);
     if (name === undefined) {
-      let n = names.size;
-      do name = `${PREFIX}${n++}`;
-      while (existing.includes(name));
+      name = fresh();
       names.set(pointer, name);
-      const target = pointer === "" ? schema : valueAt(schema, parsePointer(pointer));
+      const target = schemaAt(schema, pointer);
       if (target === undefined) fail("invalid-schema", `$ref #${pointer} names nothing`);
       defs[name] = {}; // reserved before the walk, so a recursive schema terminates
-      defs[name] = walk(target as Json, pointer === "");
+      defs[name] = relaxed(target as Json, pointer === "");
     }
     return name;
   };
-  const walk = (node: Json, root: boolean): Json => {
+  const relaxed = (node: Json, root: boolean): Json => {
     if (!isObject(node)) return node; // boolean schemas
     const out: JsonObject = {};
     for (const key of Object.keys(node)) {
       const value = node[key] as Json;
-      if (strip && RELAXED_KEYWORDS.includes(key)) continue;
       if (root && key === "$defs") continue;
-      if (key === "$ref") out[key] = `#/$defs/${nameFor(decodeURIComponent((value as string).slice(1)))}`;
-      else if (MAP_KEYWORDS.includes(key) && isObject(value)) {
+      if (key === "required" || key === "dependentRequired") {
+        if (!strip) out[key === "required" ? REQUIRED : DEPENDENT_REQUIRED] = copy(value);
+      } else if (key === "minProperties") {
+        if (!strip) out[key] = value;
+      } else if (key === "$ref") out[key] = `#/$defs/${escapeToken(nameFor(refPointer(value)))}`;
+      else if (RELAXED_MAPS.includes(key) && isObject(value)) {
         const mapped: JsonObject = {};
-        for (const name of Object.keys(value)) Object.defineProperty(mapped, name, { value: walk(value[name] as Json, false), enumerable: true, writable: true, configurable: true });
+        for (const name of Object.keys(value)) put(mapped, name, relaxed(value[name] as Json, false));
         out[key] = mapped;
-      } else if (LIST_KEYWORDS.includes(key) && Array.isArray(value)) out[key] = value.map((item) => walk(item, false));
-      else if (SINGLE_KEYWORDS.includes(key)) out[key] = walk(value, false);
-      else out[key] = copy(value);
+      } else if (RELAXED_LISTS.includes(key) && Array.isArray(value)) out[key] = value.map((item) => relaxed(item, false));
+      else if (RELAXED_SINGLES.includes(key)) out[key] = relaxed(value, false);
+      else if (MAPS.includes(key) && isObject(value)) {
+        const mapped: JsonObject = {};
+        for (const name of Object.keys(value)) put(mapped, name, strict(value[name] as Json));
+        out[key] = mapped;
+      } else if (LISTS.includes(key) && Array.isArray(value)) out[key] = value.map(strict);
+      else if (SINGLES.includes(key)) out[key] = strict(value);
+      else if (!isAnnotation(key, value)) out[key] = copy(value);
     }
     return out;
   };
-  const result = walk(schema, true) as JsonObject;
-  // Strict positions still refer to the original definitions, which are kept as they were.
-  result.$defs = { ...(isObject(schema.$defs) ? copy(schema.$defs) : {}), ...defs };
-  return result;
-}
 
-/** Whether a failing keyword at `schemaPath` sits in a relaxed position. */
-function inRelaxedPosition(schemaPath: string): boolean {
-  const tokens = parsePointer(decodeURIComponent(schemaPath.replace(/^#/, "")));
-  let i = 0;
-  if (tokens[0] === "$defs") {
-    if (!tokens[1]?.startsWith(PREFIX)) return false;
-    i = 2;
-  }
-  for (; i < tokens.length - 1; i++) {
-    const key = tokens[i]!;
-    if (MAP_KEYWORDS.includes(key) || LIST_KEYWORDS.includes(key)) i++;
-    else if (!SINGLE_KEYWORDS.includes(key)) return false;
-  }
-  return i === tokens.length - 1;
+  const result = relaxed(schema, true) as JsonObject;
+  // The original keeps its own `$defs`, so references inside it still resolve once retargeted.
+  const whole = strict(schema) as JsonObject;
+  delete whole.$schema;
+  delete whole.$id;
+  const all: JsonObject = {};
+  put(all, original, whole);
+  for (const name of Object.keys(defs)) put(all, name, defs[name] as Json);
+  result.$defs = all;
+  return result;
 }
 
 export interface Validator {
@@ -103,12 +169,34 @@ export interface Validator {
   relaxed(value: Json): Diagnostic[];
 }
 
-const newAjv = () => new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
+type KeywordFunction = ((schema: unknown, data: unknown) => boolean) & { errors?: Partial<ErrorObject>[] };
+
+function newAjv(): Ajv2020 {
+  // `ownProperties` keeps names such as "constructor" and "toString" from being found on the prototype.
+  const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false, ownProperties: true });
+  const required: KeywordFunction = (names, data) => {
+    const missing = (names as string[]).filter((name) => !Object.hasOwn(data as object, name));
+    required.errors = missing.map((name) => ({ keyword: REQUIRED, message: `must have required property '${name}'`, params: { missingProperty: name } }));
+    return missing.length === 0;
+  };
+  const dependent: KeywordFunction = (map, data) => {
+    const missing: string[] = [];
+    for (const [name, needed] of Object.entries(map as Record<string, string[]>)) {
+      if (Object.hasOwn(data as object, name)) missing.push(...needed.filter((one) => !Object.hasOwn(data as object, one)));
+    }
+    dependent.errors = missing.map((name) => ({ keyword: DEPENDENT_REQUIRED, message: `must have property '${name}'`, params: { missingProperty: name } }));
+    return missing.length === 0;
+  };
+  ajv.addKeyword({ keyword: REQUIRED, type: "object", schemaType: "array", validate: required, errors: true });
+  ajv.addKeyword({ keyword: DEPENDENT_REQUIRED, type: "object", schemaType: "object", validate: dependent, errors: true });
+  return ajv;
+}
 
 export function compileSchema(schema: JsonObject): ValidateFunction {
   try {
     return newAjv().compile(schema);
   } catch (error) {
+    if (error instanceof ResolutionError) throw error;
     return fail("invalid-schema", (error as Error).message);
   }
 }
@@ -121,7 +209,7 @@ export function compileValidator(schema: JsonObject): Validator {
   const exact = compileSchema(positioned(schema, false));
   const relaxed = compileSchema(positioned(schema, true));
 
-  const report = (errors: ErrorObject[] | null | undefined, classify: boolean): Diagnostic[] => {
+  const report = (errors: ErrorObject[] | null | undefined): Diagnostic[] => {
     const out: Diagnostic[] = [];
     const seen = new Set<string>();
     const add = (code: string, pointer: string, message: string) => {
@@ -132,9 +220,8 @@ export function compileValidator(schema: JsonObject): Validator {
     for (const error of errors ?? []) {
       // The validator adds a summary error for a failed `then` or `else`; the failures inside it are already listed.
       if (error.keyword === "if") continue;
-      const missing = (error.params as { missingProperty?: string }).missingProperty;
-      if (classify && (error.keyword === "required" || error.keyword === "dependentRequired") && missing !== undefined && inRelaxedPosition(error.schemaPath)) {
-        const pointer = formatPointer([...parsePointer(error.instancePath), missing]);
+      if (error.keyword === REQUIRED || error.keyword === DEPENDENT_REQUIRED) {
+        const pointer = formatPointer([...parsePointer(error.instancePath), (error.params as { missingProperty: string }).missingProperty]);
         add("missing-value", pointer, `${pointer} is required and has no value`);
       } else {
         add("invalid-value", error.instancePath, `${error.instancePath || "the configuration"} ${error.message ?? "is invalid"}`);
@@ -143,8 +230,14 @@ export function compileValidator(schema: JsonObject): Validator {
     return out;
   };
 
-  return {
-    full: (value) => (exact(value) ? [] : report(exact.errors, true)),
-    relaxed: (value) => (relaxed(value) ? [] : report(relaxed.errors, false)),
+  const run = (validate: ValidateFunction, value: Json): Diagnostic[] => {
+    try {
+      return validate(value) ? [] : report(validate.errors);
+    } catch (error) {
+      // A value or schema nested deeper than the validator can walk.
+      if (error instanceof RangeError) return [{ code: "invalid-value", severity: "error", message: "the configuration is nested too deeply to validate", pointer: "" }];
+      throw error;
+    }
   };
+  return { full: (value) => run(exact, value), relaxed: (value) => run(relaxed, value) };
 }

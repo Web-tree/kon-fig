@@ -75,7 +75,7 @@ function parseSegment(segment: string, ignoreCase: boolean): Part[] {
             if (j + 1 >= chars.length) throw new PatternError("a pattern cannot end in a backslash");
             j++;
           }
-          return fold(chars[j]!, ignoreCase);
+          return chars[j]!;
         };
         const low = take();
         if (chars[j + 1] === "-" && chars[j + 2] !== undefined && chars[j + 2] !== "]") {
@@ -97,8 +97,14 @@ function parseSegment(segment: string, ignoreCase: boolean): Part[] {
   return parts;
 }
 
+/** Whether a set holds the character; with ignoreCase, an ASCII letter is tried in both cases. */
+function inSet(ranges: [number, number][], char: string, ignoreCase: boolean): boolean {
+  const variants = ignoreCase && /^[A-Za-z]$/.test(char) ? [char.toLowerCase(), char.toUpperCase()] : [char];
+  return variants.some((one) => ranges.some(([low, high]) => one.codePointAt(0)! >= low && one.codePointAt(0)! <= high));
+}
+
 function matchSegment(parts: Part[], subject: string, ignoreCase: boolean): boolean {
-  const chars = [...subject].map((char) => fold(char, ignoreCase));
+  const chars = [...subject];
   // Greedy matching with one backtrack point per `*` is linear in practice and bounded by n*m.
   let p = 0;
   let s = 0;
@@ -110,8 +116,8 @@ function matchSegment(parts: Part[], subject: string, ignoreCase: boolean): bool
     const hit =
       part !== undefined &&
       (part.kind === "one" ||
-        (part.kind === "literal" && part.char === char) ||
-        (part.kind === "set" && part.ranges.some(([low, high]) => char.codePointAt(0)! >= low && char.codePointAt(0)! <= high) !== part.negate));
+        (part.kind === "literal" && part.char === fold(char, ignoreCase)) ||
+        (part.kind === "set" && inSet(part.ranges, char, ignoreCase) !== part.negate));
     if (hit) {
       p++;
       s++;
@@ -146,38 +152,44 @@ function expandHome(value: string, home: string | undefined): string {
 
 /** Compiles one rule into a predicate over a subject. Throws PatternError for an invalid rule. */
 export function compileRule(rule: Rule, home?: string): (subject: string) => boolean {
+  if (!["project", "remote", "path"].includes(rule.kind)) throw new PatternError(`unknown rule kind ${JSON.stringify(rule.kind)}`);
+  if (!["exact", "prefix", "glob"].includes(rule.operator)) throw new PatternError(`unknown operator ${JSON.stringify(rule.operator)}`);
+  if (typeof rule.value !== "string" || rule.value === "") throw new PatternError("a rule needs a value");
   if ([...rule.value].length > 1024) throw new PatternError("a rule value is at most 1024 characters");
   const ignoreCase = rule.ignoreCase === true;
   let value = rule.value;
   if (rule.kind === "path") {
-    value = expandHome(value, home);
+    // In a glob the home directory is literal text, whatever characters it holds.
+    value = expandHome(value, rule.operator === "glob" && home !== undefined ? home.replace(/[\\*?[]/g, "\\$&") : home);
     if (!/^(\/|[A-Za-z]:\/)/.test(value) && !/^[A-Za-z]:$/.test(value)) throw new PatternError("a path rule must be absolute or start with ~/");
     if (value.length > 1 && value.endsWith("/")) throw new PatternError("a path rule has no trailing separator");
   }
   const wanted = value === "/" ? [""] : segments(value, "the rule value");
+  if (rule.kind !== "path" && wanted[0] === "") throw new PatternError("the rule value has an empty segment");
   if (rule.operator === "glob") {
-    const compiled = wanted.map((segment) => (segment === "**" ? null : parseSegment(segment, ignoreCase)));
+    // Adjacent `**` segments mean the same as one.
+    const compiled = wanted
+      .filter((segment, i) => !(segment === "**" && wanted[i - 1] === "**"))
+      .map((segment) => (segment === "**" ? null : parseSegment(segment, ignoreCase)));
     return (subject) => {
       const given = subject === "/" ? [""] : subject.split("/");
-      // Memoized on (pattern segment, subject segment), so the work is bounded by their product.
-      const memo = new Map<number, boolean>();
-      const match = (p: number, s: number): boolean => {
-        if (p === compiled.length) return s === given.length;
-        const key = p * (given.length + 1) + s;
-        const known = memo.get(key);
-        if (known !== undefined) return known;
-        const part = compiled[p]!;
-        let result: boolean;
+      // reach[s] says whether the pattern segments so far can consume exactly the first s subject segments.
+      let reach = new Array<boolean>(given.length + 1).fill(false);
+      reach[0] = true;
+      for (const part of compiled) {
+        const next = new Array<boolean>(given.length + 1).fill(false);
         if (part === null) {
-          result = false;
-          for (let skip = s; skip <= given.length && !result; skip++) result = match(p + 1, skip);
+          let any = false;
+          for (let i = 0; i <= given.length; i++) {
+            any ||= reach[i]!;
+            next[i] = any;
+          }
         } else {
-          result = s < given.length && matchSegment(part, given[s]!, ignoreCase) && match(p + 1, s + 1);
+          for (let i = 0; i < given.length; i++) if (reach[i] && matchSegment(part, given[i]!, ignoreCase)) next[i + 1] = true;
         }
-        memo.set(key, result);
-        return result;
-      };
-      return match(0, 0);
+        reach = next;
+      }
+      return reach[given.length]!;
     };
   }
   const same = (a: string, b: string) => [...a].map((c) => fold(c, ignoreCase)).join("") === [...b].map((c) => fold(c, ignoreCase)).join("");
@@ -188,11 +200,11 @@ export function compileRule(rule: Rule, home?: string): (subject: string) => boo
   };
 }
 
-const DEFAULT_PORTS: Record<string, string> = { ssh: "22", "git+ssh": "22", "ssh+git": "22", https: "443", http: "80", git: "9418" };
+const DEFAULT_PORTS: Record<string, string> = { ssh: "22", "git+ssh": "22", https: "443", http: "80", git: "9418" };
 
 /** A remote URL as `host[:port]/path`, or null when it is not a usable network remote. */
 export function normalizeRemote(url: string): string | null {
-  if (url === "" || /[\s\u0000-\u001f\u007f\\%?#]/.test(url)) return null;
+  if (url === "" || /[\s\u0000-\u001f\u007f-\u009f\\%?#]/.test(url)) return null;
   let host: string;
   let port: string | undefined;
   let path: string;
@@ -201,6 +213,8 @@ export function normalizeRemote(url: string): string | null {
     const name = scheme[1]!.toLowerCase();
     if (name === "file") return null;
     host = scheme[2]!;
+    // A port is written without leading zeros, so that one port has one spelling.
+    if (scheme[3] !== undefined && /^0/.test(scheme[3])) return null;
     port = scheme[3] !== undefined && scheme[3] !== DEFAULT_PORTS[name] ? scheme[3] : undefined;
     path = scheme[4] ?? "";
   } else {

@@ -12,9 +12,12 @@ export const PROVIDERS = ["env"];
 /** The variable a session host fills with secrets it already obtained, keyed by binding key. */
 export const SESSION_VARIABLE = "KONFIG_SECRETS";
 
-const validBinding = new Ajv2020({ allErrors: true, strict: false }).compile(bindingSchema);
+const validBinding = new Ajv2020({ allErrors: true, strict: false, ownProperties: true }).compile(bindingSchema);
 
 export type EffectiveBindings = Record<string, { binding: Binding; source: Source }>;
+
+/** A member of a plain map, read without reaching the prototype. */
+const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined);
 
 /** RFC 8785 canonical JSON, for the values a binding can hold. */
 function canonical(value: Json): string {
@@ -56,7 +59,7 @@ export function requiredSecrets(declaration: Declaration, values: JsonObject): R
 function bindingProblem(declaration: Declaration, name: string, binding: Binding): { code: string; message: string } | null {
   if (!PROVIDERS.includes(binding.provider)) return { code: "provider-unavailable", message: `provider ${binding.provider} is not available here` };
   if (!validBinding(binding)) return { code: "invalid-binding", message: `the binding for ${name} is refused by provider ${binding.provider}` };
-  const audience = declaration.secrets?.[name]?.audience;
+  const audience = own(declaration.secrets, name)?.audience;
   if (binding.audience !== undefined && binding.audience !== audience) {
     return { code: "policy-denied", message: `the binding for ${name} is restricted to another audience` };
   }
@@ -67,7 +70,7 @@ export function secretReadiness(declaration: Declaration, values: JsonObject, bi
   const diagnostics: Diagnostic[] = [];
   const required = requiredSecrets(declaration, values);
   for (const name of Object.keys(required)) {
-    const bound = bindings[name];
+    const bound = own(bindings, name);
     if (!bound) {
       if (required[name]) diagnostics.push({ code: "missing-binding", severity: "error", message: `secret ${name} is required and has no binding`, secret: name });
       continue;
@@ -99,8 +102,8 @@ export function resolveSecrets(
 
   // Everything is checked before any provider is touched.
   for (const name of names) {
-    if (!declaration.secrets?.[name]) error("unknown-secret", name, `secret ${name} is not declared`);
-    else if (!bindings[name]) error("missing-binding", name, `secret ${name} has no binding`);
+    if (!own(declaration.secrets, name)) error("unknown-secret", name, `secret ${name} is not declared`);
+    else if (!own(bindings, name)) error("missing-binding", name, `secret ${name} has no binding`);
     else {
       const problem = bindingProblem(declaration, name, bindings[name]!.binding);
       if (problem) error(problem.code, name, problem.message);
@@ -108,7 +111,7 @@ export function resolveSecrets(
   }
   if (errors.length > 0) throw new ResolutionError(errors);
 
-  const session = sessionSecrets(variables[SESSION_VARIABLE]);
+  const session = sessionSecrets(own(variables, SESSION_VARIABLE));
   for (const name of names) {
     const { binding } = bindings[name]!;
     const key = bindingKey(binding);
@@ -120,16 +123,16 @@ export function resolveSecrets(
       if (shared) {
         warnings.push({ code: "cache-conflict", severity: "warning", message: `${binding.cacheEnv} is named by different bindings and was ignored`, secret: name });
       } else {
-        const cached = variables[binding.cacheEnv];
+        const cached = own(variables, binding.cacheEnv);
         if (cached !== undefined && cached.trim() !== "") {
           value = cached;
           bindingKeys[name] = null;
         }
       }
     }
-    value ??= session[key];
+    value ??= own(session, key);
     if (value === undefined) {
-      value = variables[(binding.parameters as { name: string }).name];
+      value = own(variables, (binding.parameters as { name: string }).name);
       if (value === undefined) {
         error("secret-not-found", name, `the environment variable bound to ${name} is not set`);
         continue;
@@ -141,6 +144,7 @@ export function resolveSecrets(
     }
     secrets[name] = value;
   }
-  if (errors.length > 0) throw new ResolutionError(errors);
+  // A failed request releases nothing, and still says what it noticed on the way.
+  if (errors.length > 0) throw new ResolutionError([...warnings, ...errors]);
   return { secrets, bindingKeys, diagnostics: warnings };
 }

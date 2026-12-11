@@ -26,5 +26,8 @@
   {"id":"fragment","url":"https://example.org/a/b#main","expected":null},
   {"id":"backslash","url":"https://example.org/a\\b","expected":null},
   {"id":"whitespace","url":"https://example.org/a b","expected":null},
-  {"id":"empty","url":"","expected":null}
+  {"id":"empty","url":"","expected":null},
+  {"id":"port-with-leading-zero","url":"https://example.org:0443/a/b","expected":null},
+  {"id":"scheme-without-a-listed-default-keeps-its-port","url":"ssh+git://example.org:22/a/b","expected":"example.org:22/a/b"},
+  {"id":"c1-control-character","url":"https://example.org/ab","expected":null}
 ]
