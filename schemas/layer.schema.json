@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kon-Fig layer",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "componentId",
+    "schemaVersion",
+    "values"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "componentId": {
+      "type": "string",
+      "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+      "maxLength": 253
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "values": {
+      "type": "object"
+    },
+    "unset": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/(?:[^~]|~[01])*$"
+      },
+      "uniqueItems": true
+    },
+    "bindings": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "provider",
+              "parameters"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9.-]*$"
+              },
+              "parameters": {
+                "type": "object"
+              },
+              "audience": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cacheEnv": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+              }
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "useDefault": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/(?:[^~]|~[01])*$"
+      },
+      "uniqueItems": true
+    }
+  }
+}

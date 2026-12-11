@@ -1,0 +1,22 @@
+[
+  {"id": "uuid", "projectId": "0f8fad5b-d9cb-469f-a165-70867728950e", "expectedPath": "projects/0f8fad5b-d9cb-469f-a165-70867728950e/config.json"},
+  {"id": "nested-readable", "projectId": "example.org/team/app", "expectedPath": "projects/example.org/team/app/config.json"},
+  {"id": "underscore-and-dots", "projectId": "acme/web_app.v2", "expectedPath": "projects/acme/web_app.v2/config.json"},
+  {"id": "reserved-name-inside-segment-allowed", "projectId": "acme/console", "expectedPath": "projects/acme/console/config.json"},
+  {"id": "parent-traversal", "projectId": "../../etc", "error": "invalid-document"},
+  {"id": "dot-segment", "projectId": "acme/./app", "error": "invalid-document"},
+  {"id": "embedded-parent-segment", "projectId": "acme/../other", "error": "invalid-document"},
+  {"id": "leading-separator", "projectId": "/acme/app", "error": "invalid-document"},
+  {"id": "trailing-separator", "projectId": "acme/app/", "error": "invalid-document"},
+  {"id": "empty-segment", "projectId": "acme//app", "error": "invalid-document"},
+  {"id": "backslash", "projectId": "acme\\app", "error": "invalid-document"},
+  {"id": "uppercase-not-normalized", "projectId": "github.com/Owner/Name", "error": "invalid-document"},
+  {"id": "non-ascii", "projectId": "acme/café", "error": "invalid-document"},
+  {"id": "trailing-dot", "projectId": "acme/app.", "error": "invalid-document"},
+  {"id": "leading-hyphen", "projectId": "acme/-app", "error": "invalid-document"},
+  {"id": "reserved-device-name", "projectId": "acme/con", "error": "invalid-document"},
+  {"id": "reserved-device-name-with-extension", "projectId": "acme/lpt1.backup", "error": "invalid-document"},
+  {"id": "json-suffix-segment", "projectId": "acme/config.json", "error": "invalid-document"},
+  {"id": "segment-too-long", "projectId": "acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error": "invalid-document"},
+  {"id": "empty", "projectId": "", "error": "invalid-document"}
+]

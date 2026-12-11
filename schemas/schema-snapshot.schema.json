@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kon-Fig schema snapshot",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "componentId",
+    "schemaVersion",
+    "schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "componentId": {
+      "type": "string",
+      "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\\.)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+      "maxLength": 253
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "schema": {
+      "type": "object"
+    },
+    "settings": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^/(?:[^~]|~[01])*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "allowedScopes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "system",
+                "global",
+                "context-shared",
+                "context-personal",
+                "project-shared",
+                "project-personal",
+                "checkout",
+                "environment",
+                "invocation"
+              ]
+            }
+          },
+          "recommendedScope": {
+            "enum": [
+              "system",
+              "global",
+              "context-shared",
+              "context-personal",
+              "project-shared",
+              "project-personal",
+              "checkout",
+              "environment",
+              "invocation"
+            ]
+          },
+          "atomic": {
+            "type": "boolean"
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "securitySensitive": {
+            "type": "boolean"
+          },
+          "pathKind": {
+            "enum": [
+              "file",
+              "folder"
+            ]
+          },
+          "pathBase": {
+            "enum": [
+              "document",
+              "workspace"
+            ]
+          },
+          "pathMustExist": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

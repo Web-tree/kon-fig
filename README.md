@@ -1,5 +1,26 @@
 # Kon-Fig
 
-An open, implementation-independent standard for layered, typed and secure software configuration.
+**One configuration standard. Any tool.**
 
-The initial specification is under development. No stable release or reference implementation is available yet.
+Kon-Fig is an open, local-first, implementation-independent specification for discovering, composing, validating and securely resolving software configuration. It generalizes the [Agent Config Standard](https://github.com/Max-Levitskiy/skills/blob/main/standards/agent-config.md) concept (see [upstream project](https://github.com/Max-Levitskiy/skills)) beyond AI agents.
+
+**Status: initial working draft (0.1.0-draft).** No stable release, certified implementation or published website is claimed. There is no installable tool yet: the repository holds the specification, schemas, conformance fixtures and a small reference resolver that runs them.
+
+- [Documentation](docs/index.md)
+- [Normative specification](docs/specification/index.md)
+- [Getting started](docs/guides/getting-started.md) and a full [walkthrough](docs/guides/walkthrough.md)
+- [Schemas](schemas/README.md), [conformance fixtures](conformance/README.md) and the [reference resolver](reference/README.md)
+- [ACS parity](docs/project/acs-parity.md)
+- [Conformance](docs/specification/conformance.md)
+- [Roadmap](docs/project/roadmap.md)
+- [Contributing](CONTRIBUTING.md)
+
+The specification is the source of truth; machine-readable schemas and fixtures accompany it. A CLI or SDK is not required to understand or independently implement the standard.
+
+```sh
+bun install
+bun test        # conformance fixtures against the reference resolver, plus repository checks
+bun run check   # documentation navigation and links
+```
+
+License: [MIT](LICENSE). See [governance](docs/project/governance.md) for details.
