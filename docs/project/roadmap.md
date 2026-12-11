@@ -6,12 +6,12 @@ description: "From ACS extraction to an independent standard"
 # Roadmap
 
 ## Draft phase
-- Review the normative decisions and threat model.
-- Complete machine-readable schemas and conformance vectors.
-- Harden ACS regressions: provider timeouts, sanitized diagnostics, credential atomicity, validation, path safety and trust.
+- Review the normative decisions and threat model. The [decision record](decisions.md) lists what needs review.
+- Complete machine-readable schemas and conformance fixtures. The Core profile and the provider-independent part of Secrets are covered; raw JSON, filesystem, management and CLI fixtures remain.
+- Harden ACS regressions: provider timeouts, sanitized diagnostics, credential atomicity, validation, path safety and trust. The specification now requires each; see [ACS parity](acs-parity.md).
 
 ## Reference implementation
-Extract reusable TypeScript core from ACS. Publish a standalone resolver/CLI; keep agent-specific discovery and onboarding in an adapter. Preserve legacy behavior through compatibility tests.
+The repository holds a pure [reference resolver](../../reference/README.md) that runs the fixtures. Next: the filesystem profile (discovery, storage, ownership checks), the remaining providers, management operations and a CLI that follows the binding. Keep agent-specific discovery and onboarding in an ACS adapter and preserve legacy behavior through compatibility tests.
 
 ## Adoption
 Validate with existing ACS consumers, an independent non-agent CLI (Runspore is a candidate), a CI use case and a no-code-change application adapter. Test on Linux, macOS and Windows.

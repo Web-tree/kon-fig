@@ -5,23 +5,51 @@ description: "Draft decisions requiring maintainer review"
 
 # Design decisions
 
-The following are proposed design decisions, not historical claims.
+The following are proposed design decisions, not historical claims. The second table lists those taken while closing the handoff's gap register and the [ACS parity](acs-parity.md) review; each still needs maintainer review.
+
+## Foundations
 
 | Decision | Draft choice | Reason |
 | --- | --- | --- |
 | Data model | JSON, RFC 6901 pointers | Portable, deterministic |
-| Deletion | Explicit unset; literal null preserved | Avoid overloaded null/default resurrection |
 | Identity | Reverse-domain component ID; registered project identity | Prevent collisions and spoofing |
 | Precedence | Scope-first, profile overlay within scope | Ownership independent of environment |
 | Trust | Independent capability policy | Prevent project-controlled secret release |
 | Validation | JSON Schema 2020-12 | Existing interoperable vocabulary |
 | Discovery | Explicit registry, project manifest, optional Git | Support non-agent and non-Git consumers |
 | Paths | Origin-relative, policy-constrained | Portable and safer |
-| Context match | Exact/segment-prefix in native v1 | Avoid cross-runtime glob ambiguity; ACS adapter retains old globs |
 | License | MIT for the whole repository | Adopted; consistent with upstream ACS |
-| Environment targets | Overlapping binding pointers rejected in format 1 | Portable result without relying on map iteration order |
-| Schema versions | Layer schemaVersion must equal the declaration's in format 1 | No compatibility model to specify yet; migration handles change |
-| Project storage | Path-safe project-ID grammar; segments become directories unencoded | Readable like ACS user-repo paths, collision-free, no traversal |
 | Site | Plain Markdown plus YAML metadata/navigation | No framework lock-in |
 
-Open design work: canonical registry/policy exchange format, provider-specific contracts beyond env, wire protocol, richer match language, declarative migration format, secret transport details, formal threat-model vectors, and naming/package availability. These are not prerequisites to reviewing this initial draft, but unresolved normative requirements must be settled before stable release.
+## Gap register and ACS parity
+
+| Topic | Draft choice | Reason |
+| --- | --- | --- |
+| Environment targets (G03) | Overlapping binding pointers rejected in format 1 | Portable result without relying on map iteration order |
+| Schema versions (G04) | A layer's schemaVersion must equal the declaration's; a request may opt in to tolerate a newer one | No compatibility model to specify yet; a rolled-back application must not be bricked |
+| Project storage (G05) | Path-safe project-ID grammar; segments become directories unencoded | Readable like ACS user-repo paths, collision-free, no traversal |
+| Context definitions (G06) | Shared part: ID, parent, remote and project rules. Personal part: path rules only, never the ID, parent or order | A remote means the same everywhere and a path does not; this is ACS's split |
+| Context matching | `exact`, `prefix` and a fully specified `glob` (`*`, `**` as a whole segment, `?`, sets, optional ASCII case folding) | ACS needs patterns such as `web-*`; a small exact grammar with fixtures avoids cross-runtime ambiguity. Replaces the earlier exact/prefix-only choice |
+| Context order | ACS's rules: order list, parent before child, explicit selection becomes innermost unless it is an ancestor | Already proven in use |
+| Personal context layers | Applied on a path match, explicit selection, approved checkout or operator grant; not on a remote match alone | A remote is a claim a downloaded directory can forge, and the personal layer holds credentials |
+| Profiles (G07) | Selectable profiles are the declaration's `profiles` plus operator registrations; a profile with no overlay is valid | The accepted set has one defined source |
+| Deletion | Three explicit operations: literal null, `unset`, and `useDefault` to restore the declaration default | ACS's `null` means "use the default again"; without `useDefault` it could not be translated, and a higher layer could not ask for the built-in default |
+| Baseline authority | Privileged: declaration, system, user stores, environment, invocation. Shared: context-shared, project-shared, and the checkout layer unless established as the user's own in an approved checkout | A usable default without a policy file, matching ACS's trusted layers, with the archive-with-`.git` case closed |
+| Denied operations | Discarded and reported; the load continues unless the request is strict | A hostile or mistaken shared file must neither take effect nor break everyone's load |
+| Path settings | `pathKind`, `pathBase` (document or checkout), `pathMustExist`, `~/` for home; a violation fails the load | Covers ACS file and folder keys and its repository-relative storage paths |
+| Secret readiness (G08) | Decided without a provider: a required secret must be bound to an available provider with valid parameters and a matching audience | An application can know it is configured without prompting anyone |
+| Conditional secrets | `requiredWhen`, a JSON Schema over the effective values | ACS puts credentials in conditional groups |
+| Empty secrets | An error unless the declaration sets `allowEmpty` | An empty secret is almost always `export X=`; this is ACS's behaviour and reverses the earlier draft |
+| Audience | An exact string on the secret; a binding may restrict itself to one | Small and checkable; the consumer enforces the rest |
+| Session cache | `cacheEnv` on a binding, with ACS's blank and shared-name rules | One approval per session for command-line consumers |
+| Providers | `env` and `file` required; `dotenv`, `1password`, `keychain` and `command` specified; `command` takes an executable and arguments, no shell | ACS's sources, hardened; `file` serves containers |
+| Partial documents (G09) | Relaxed validation by position: `required`, `dependentRequired` and `minProperties` are dropped along `properties`, `patternProperties`, `additionalProperties`, `allOf`, `then`, `else` and references in those positions | Deterministic for every implementation; conditions stay honest; arrays are checked whole |
+| Metadata (G09) | Restrictions cover descendants and only narrow; replacing or removing a location writes the restricted locations beneath it; atomic objects change only as a whole | Predictable enforcement |
+| Missing values | `missing-value` for a failed `required` in a relaxed position, `invalid-value` otherwise | Onboarding needs an exact list of what to ask |
+| Declarations | Supplied by the consumer from its own installation, registered, or pinned; never taken from workspace content | Makes adoption by an ordinary application a single call |
+| Extensions | A namespaced `extensions` object the resolver ignores, with `requiredExtensions` | Gives agent adapters a place for actions and dependencies without widening the core |
+| Interfaces | Load and inspect have defined result members; an optional CLI binding fixes commands, the secret descriptor and exit statuses | ACS's whole interface is its CLI; consumers need one contract |
+| Evidence (G10) | Stable release needs two independently developed resolvers on the same fixtures and one real non-agent consumer | Reconciles the two earlier formulations |
+| Reference resolver | A small TypeScript implementation in `reference/` that runs every fixture | Fixtures that nothing executes drift from the prose |
+
+Open design work: registry and operator-policy serialization, including how grants are recorded; keychain mappings beyond macOS; a secret transport for platforms without inherited descriptors; a declarative migration format; duplicate-key and number-range fixtures for raw JSON; filesystem fixtures for ownership and symlinks; formal threat-model fixtures; naming and package availability. These are not prerequisites to reviewing this draft, but unresolved normative requirements must be settled before stable release.
