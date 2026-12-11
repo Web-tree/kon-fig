@@ -313,7 +313,8 @@ export function resolveChain(
   const associated = new Set<string>();
   if (!options.selection?.none) {
     for (const [id, rules] of compiled) {
-      for (const { rule, personal, test } of rules) {
+      // The personal definition's rules are tested first, so that `rule` reports the principal's own.
+      for (const { rule, personal, test } of [...rules.filter((one) => one.personal), ...rules.filter((one) => !one.personal)]) {
         if (!subjects[rule.kind].some(test)) continue;
         if (!matched.has(id)) matched.set(id, {});
         matched.get(id)![rule.kind] ??= rule;

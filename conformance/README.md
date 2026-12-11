@@ -32,7 +32,7 @@ The repository's [reference resolver](../reference/README.md) runs all of them w
 | paths.json | Path settings, lexically: bases, home, containment | `metadata`, `value`, `source` (authority and directory), `home`, `checkout`, `directory` (what the request is resolved for) |
 | resolution.json | Whole requests with full documents, used by the [walkthrough](../docs/guides/walkthrough.md) | `declarations`, and per case the request and the expected result |
 
-In `authority.json` a checkout layer is the user's own only with `own: true` and an approved checkout; `authority: "shared"` marks a user store that failed its ownership check. In `secrets.json` a case with `request` performs a load and one secret request, and `released` is absent whenever the request fails. In `resolution.json` the expected `missing` is what inspect reports for the same request; a failed load itself returns diagnostics and nothing else.
+`facts.approvedCheckout` says the checkout is approved for the project ID it claims. In `authority.json` a checkout layer is the user's own only with `own: true` and an approved checkout; `authority: "shared"` marks a user store that failed its ownership check. In `secrets.json` a case with `request` performs a load and one secret request, and `released` is absent whenever the request fails. In `resolution.json` the expected `missing` is what inspect reports for the same request; a failed load itself returns diagnostics and nothing else.
 
 `scripts/schema-patterns.test.ts` also checks project-id.json against the schema patterns.
 

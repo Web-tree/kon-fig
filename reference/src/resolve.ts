@@ -10,7 +10,7 @@ import { checkEnvironmentBindings, environmentValues } from "./environment";
 import { comparePointers, formatPointer, isObject, isPrefix, parsePointer, put, valueAt, type Json, type JsonObject } from "./json";
 import { resolvePathValue } from "./paths";
 import { compileSchema, compileValidator, type Validator } from "./schema";
-import { requiredSecrets, resolveSecrets as fetchSecrets, secretReadiness, type EffectiveBindings } from "./secrets";
+import { requiredSecrets, resolveSecrets as fetchSecrets, secretReadiness, validBinding, type EffectiveBindings } from "./secrets";
 import {
   fail,
   ResolutionError,
@@ -125,6 +125,9 @@ export function acceptDeclaration(input: unknown, supportedExtensions: string[] 
     if (excluded) fail("invalid-schema", `${formatPointer(tokens)} recommends a scope its restrictions exclude`, { pointer: formatPointer(tokens) });
   }
   for (const [name, secret] of Object.entries(declaration.secrets ?? {})) {
+    if (secret.default !== undefined && !validBinding(secret.default)) {
+      fail("invalid-schema", `the default binding of secret ${name} is refused by provider ${secret.default.provider}`, { secret: name });
+    }
     if (secret.requiredWhen !== undefined) {
       try {
         compileSchema(secret.requiredWhen);
@@ -336,6 +339,11 @@ function resolve(request: Request, requireReady: boolean): Resolution & { author
             if (scope === "context-personal") {
               const applied = chain.findLast((entry) => entry.personal);
               return applied ? `${scope}:${applied.id}` : null;
+            }
+            // A project or checkout scope is no answer where its layer would not apply.
+            const noWorkspace = request.checkout === undefined && request.facts?.projectId === undefined;
+            if (scope === "project-shared" || scope === "project-personal" || scope === "checkout") {
+              if (noWorkspace || (scope === "project-personal" && request.facts?.approvedCheckout === false)) return null;
             }
             return scope;
           };
