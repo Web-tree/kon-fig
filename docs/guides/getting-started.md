@@ -15,4 +15,4 @@ A tool declares its configuration in a trusted declaration. Suppose its ID is or
 
 A personal project layer may add a user preference. A checkout layer may override a local path. When a resolver combines these documents, each value has an identifiable source. The application receives the validated effective values; secrets are resolved separately only when needed.
 
-Read [scopes](scopes.md), then [application integration](integration.md). Implementers should start with the [normative specification](../specification/index.md).
+The [walkthrough](walkthrough.md) follows one application through every layer, a profile, a secret and a first run. Then read [scopes](scopes.md) and [application integration](integration.md). Implementers should start with the [normative specification](../specification/index.md).

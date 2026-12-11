@@ -9,6 +9,7 @@
     "title": "Guides",
     "pages": [
       "guides/getting-started.md",
+      "guides/walkthrough.md",
       "guides/scopes.md",
       "guides/integration.md",
       "guides/acs-migration.md"
@@ -21,14 +22,17 @@
       "specification/core.md",
       "specification/identity.md",
       "specification/scopes.md",
+      "specification/contexts.md",
       "specification/documents.md",
       "specification/composition.md",
       "specification/resolution.md",
       "specification/secrets.md",
+      "specification/providers.md",
       "specification/security.md",
       "specification/files.md",
       "specification/lifecycle.md",
       "specification/interfaces.md",
+      "specification/cli.md",
       "specification/conformance.md"
     ]
   },
@@ -37,7 +41,8 @@
     "pages": [
       "project/roadmap.md",
       "project/governance.md",
-      "project/decisions.md"
+      "project/decisions.md",
+      "project/acs-parity.md"
     ]
   }
 ]
