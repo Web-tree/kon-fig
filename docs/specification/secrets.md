@@ -96,7 +96,7 @@ A command-line consumer is a new process on every call, so a provider that asks 
 
 - The same authorization checks apply as for a provider call.
 - An empty or whitespace-only variable is unseeded: resolution continues with the provider.
-- If two bindings that differ in provider or parameters, anywhere in the privileged layers of the snapshot, name the same variable, the variable could hold either secret. Discarded bindings do not count, so a shared layer cannot switch the cache off. It is then ignored for both, each resolves from its provider, and the resolver reports `cache-conflict`, a warning.
+- If two bindings that differ in provider or parameters, anywhere in the privileged layers of the snapshot or among the declared defaults, name the same variable, the variable could hold either secret. Discarded bindings do not count, so a shared layer cannot switch the cache off. It is then ignored for both, each resolves from its provider, and the resolver reports `cache-conflict`, a warning.
 - The resolver never sets the variable and never offers a way to print a secret so that it can be exported.
 - Operator policy MAY disable `cacheEnv`.
 

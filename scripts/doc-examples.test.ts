@@ -59,6 +59,18 @@ describe("walkthrough", () => {
   test("shows the fixture's layers", () => {
     for (const layer of main.layers) expect(shown).toContainEqual(layer.document);
   });
+  test("every result shown is a fixture's expected result", () => {
+    const cases: { expected: { values?: unknown; missing?: unknown; diagnostics?: { code: string }[] } }[] = fixture.cases;
+    // A result has a status or provenance; a layer document has values but neither.
+    const results = shown.filter((document) => document.values !== undefined && (document.status !== undefined || document.provenance !== undefined));
+    expect(results.length).toBeGreaterThanOrEqual(3);
+    for (const document of results) {
+      expect(cases.some((c) => Bun.deepEquals(c.expected.values, document.values))).toBe(true);
+    }
+    const missing = shown.filter((document) => document.missing !== undefined);
+    expect(missing.length).toBe(1);
+    expect(cases.some((c) => Bun.deepEquals(c.expected.missing, missing[0].missing))).toBe(true);
+  });
   test("shows the fixture's result", () => {
     expect(shown.some((document) => Bun.deepEquals(document.values, main.expected.values) && Bun.deepEquals(document.provenance, main.expected.provenance))).toBe(true);
   });

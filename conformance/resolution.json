@@ -1192,6 +1192,134 @@
           }
         ]
       }
+    },
+    {
+      "id": "skipped-personal-layer-reported-once",
+      "declaration": "reportgen",
+      "contexts": {
+        "definitions": [
+          {
+            "id": "acme",
+            "match": [
+              {
+                "kind": "remote",
+                "operator": "glob",
+                "value": "github.com/acme/**"
+              }
+            ]
+          }
+        ]
+      },
+      "home": "/home/ada",
+      "checkout": "/tmp/download",
+      "facts": {
+        "remotes": [
+          "github.com/acme/quarterly"
+        ],
+        "paths": [
+          "/tmp/download"
+        ],
+        "approvedCheckout": false
+      },
+      "layers": [
+        {
+          "scope": "global",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.reportgen",
+            "schemaVersion": 1,
+            "values": {
+              "author": "Ada Lovelace"
+            },
+            "bindings": {
+              "uploadToken": {
+                "provider": "env",
+                "parameters": {
+                  "name": "REPORTGEN_TOKEN"
+                }
+              }
+            }
+          }
+        },
+        {
+          "scope": "context-shared",
+          "context": "acme",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.reportgen",
+            "schemaVersion": 1,
+            "values": {
+              "tags": [
+                "acme"
+              ]
+            }
+          }
+        },
+        {
+          "scope": "context-personal",
+          "context": "acme",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.reportgen",
+            "schemaVersion": 1,
+            "values": {
+              "server": {
+                "url": "https://reports.acme.example"
+              }
+            }
+          }
+        },
+        {
+          "scope": "context-personal",
+          "context": "acme",
+          "document": {
+            "formatVersion": 1,
+            "componentId": "org.example.reportgen",
+            "schemaVersion": 1,
+            "values": {
+              "server": {
+                "url": "https://reports.acme.example"
+              }
+            }
+          },
+          "profile": "ci"
+        }
+      ],
+      "expected": {
+        "status": "error",
+        "contexts": [
+          {
+            "id": "acme",
+            "via": "remote",
+            "rule": {
+              "kind": "remote",
+              "operator": "glob",
+              "value": "github.com/acme/**"
+            },
+            "personal": false
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "association-required",
+            "context": "acme"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/server/url"
+          }
+        ],
+        "missing": [
+          {
+            "code": "missing-value",
+            "pointer": "/server/url",
+            "description": "Where finished reports are uploaded",
+            "recommendedScope": "context-personal",
+            "target": null
+          }
+        ]
+      },
+      "profile": "ci"
     }
   ]
 }
