@@ -128,6 +128,28 @@
           "pathMustExist": false
         }
       }
+    },
+    "targets": {
+      "formatVersion": 1,
+      "id": "org.example.targets",
+      "schemaVersion": 1,
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "mine",
+          "ours",
+          "plain"
+        ]
+      },
+      "settings": {
+        "/mine": {
+          "recommendedScope": "project-personal"
+        },
+        "/ours": {
+          "recommendedScope": "project-shared"
+        }
+      }
     }
   },
   "cases": [
@@ -1320,6 +1342,136 @@
         ]
       },
       "profile": "ci"
+    },
+    {
+      "id": "targets-in-an-approved-checkout",
+      "declaration": "targets",
+      "checkout": "/repo",
+      "facts": {
+        "projectId": "example.org/app",
+        "approvedCheckout": true
+      },
+      "layers": [],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ],
+        "missing": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine",
+            "recommendedScope": "project-personal",
+            "target": "project-personal"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours",
+            "recommendedScope": "project-shared",
+            "target": "project-shared"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ]
+      }
+    },
+    {
+      "id": "targets-in-an-unapproved-checkout",
+      "declaration": "targets",
+      "checkout": "/repo",
+      "facts": {
+        "projectId": "example.org/app",
+        "approvedCheckout": false
+      },
+      "layers": [],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ],
+        "missing": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine",
+            "recommendedScope": "project-personal",
+            "target": null
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours",
+            "recommendedScope": "project-shared",
+            "target": "project-shared"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ]
+      }
+    },
+    {
+      "id": "targets-without-a-workspace",
+      "declaration": "targets",
+      "layers": [],
+      "expected": {
+        "status": "error",
+        "diagnostics": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours"
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ],
+        "missing": [
+          {
+            "code": "missing-value",
+            "pointer": "/mine",
+            "recommendedScope": "project-personal",
+            "target": null
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/ours",
+            "recommendedScope": "project-shared",
+            "target": null
+          },
+          {
+            "code": "missing-value",
+            "pointer": "/plain"
+          }
+        ]
+      }
     }
   ]
 }

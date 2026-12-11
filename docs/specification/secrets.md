@@ -26,8 +26,8 @@ A configuration document never contains a secret. It contains a reference saying
 | `requiredWhen` | A JSON Schema, in the declaration's dialect, applied to the effective values. When present, the secret is required only if `required` is true and the effective values validate against it |
 | `audience` | An opaque identifier of where the secret is meant to be used |
 | `allowEmpty` | Whether an empty resolved value is acceptable; default false |
-| `recommendedScope` | Where an editor should offer to store the binding; advisory. It MUST be a scope that can be privileged: not `context-shared` or `project-shared` |
-| `default` | A binding used when no layer binds the secret, such as an environment variable the application documents. It is a reference like any other, never a secret |
+| `recommendedScope` | Where an editor should offer to store the binding; advisory. One of `system`, `global`, `context-personal`, `project-personal` or `checkout`: a scope with a stored layer that can be privileged |
+| `default` | A binding used when no layer binds the secret, such as an environment variable the application documents. It is a reference like any other, never a secret, and MUST be a valid binding or the declaration is invalid (`invalid-schema`). It is trusted as the declaration is; a tool that registers a declaration for a person MUST show them a default that runs a program |
 | `description` | Text for people and editors |
 
 A logical name uses ASCII letters, digits, `_` and `-`, begins with a letter, and is at most 64 characters.
@@ -100,7 +100,7 @@ A command-line consumer is a new process on every call, so a provider that asks 
 - The resolver never sets the variable and never offers a way to print a secret so that it can be exported.
 - Operator policy MAY disable `cacheEnv`.
 
-**Session variable.** Something that outlives one process, such as a shell session, an editor or an agent harness, can hold secrets it has already obtained and hand them to later resolver processes in one environment variable, `KONFIG_SECRETS`. Its value is a JSON object mapping a **binding key** to a secret. The binding key is the SHA-256, in lowercase hexadecimal, of the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of `{"parameters": …, "provider": …}`; `audience` and `cacheEnv` are not part of it. Rules:
+**Session variable.** Something that outlives one process, such as a shell session, an editor or an agent harness, can hold secrets it has already obtained and hand them to later resolver processes in one environment variable, `KONFIG_SECRETS`. Its value is a JSON object mapping a **binding key** to a secret. The binding key is the SHA-256, in lowercase hexadecimal, of the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of `{"parameters": …, "provider": …}`; `audience` and `cacheEnv` are not part of it. For a provider that reads a file, `path` enters the key as the absolute path it resolved to and `base` is left out, so that the same words in two checkouts or two layers are two keys. Rules:
 
 - The resolver reads the variable and never sets it. A value that is not a JSON object, and any entry that is not a non-blank string, is ignored.
 - A binding's own `cacheEnv` is consulted first, then the session variable, then the provider.

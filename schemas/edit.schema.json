@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kon-Fig edit input",
+  "type": "object",
+  "required": [
+    "operations"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "expectedRevision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "set"
+              },
+              "pointer": {
+                "type": "string",
+                "pattern": "^/(?:[^~]|~[01])*$"
+              },
+              "value": {}
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "unset"
+              },
+              "pointer": {
+                "type": "string",
+                "pattern": "^/(?:[^~]|~[01])*$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "use-default"
+              },
+              "pointer": {
+                "type": "string",
+                "pattern": "^/(?:[^~]|~[01])*$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "pointer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "reset"
+              },
+              "pointer": {
+                "type": "string",
+                "pattern": "^/(?:[^~]|~[01])*$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "secret",
+              "binding"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "bind"
+              },
+              "secret": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "binding": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "parameters"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9.-]*$"
+                  },
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "audience": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "cacheEnv": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "secret"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "suppress"
+              },
+              "secret": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "secret"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "unbind"
+              },
+              "secret": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

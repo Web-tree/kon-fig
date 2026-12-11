@@ -12,7 +12,7 @@ export const PROVIDERS = ["env"];
 /** The variable a session host fills with secrets it already obtained, keyed by binding key. */
 export const SESSION_VARIABLE = "KONFIG_SECRETS";
 
-const validBinding = new Ajv2020({ allErrors: true, strict: false, ownProperties: true }).compile(bindingSchema);
+export const validBinding = new Ajv2020({ allErrors: true, strict: false, ownProperties: true }).compile(bindingSchema);
 
 export type EffectiveBindings = Record<string, { binding: Binding; source: Source }>;
 

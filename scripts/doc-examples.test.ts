@@ -14,10 +14,12 @@ const validators = {
   layer: ajv.compile(schema("layer")),
   context: ajv.compile(schema("context")),
   "context-personal": ajv.compile(schema("context-personal")),
+  edit: ajv.compile(schema("edit")),
 };
 
 type Kind = keyof typeof validators;
 function kindOf(document: Record<string, unknown>): Kind | null {
+  if ("operations" in document) return "edit";
   if (document.formatVersion === undefined || "status" in document) return null; // a result or a fragment, not an envelope
   if ("schema" in document) return "declaration";
   if ("componentId" in document) return "layer";

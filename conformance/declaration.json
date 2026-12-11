@@ -24,5 +24,7 @@
   {"id":"shared-scope-recommended-for-personal-setting","declaration":{"settings":{"/email":{"personal":true,"recommendedScope":"context-shared"}}},"error":"invalid-schema"},
   {"id":"shared-scope-recommended-for-security-sensitive-setting","declaration":{"settings":{"/url":{"securitySensitive":true,"recommendedScope":"project-shared"}}},"error":"invalid-schema"},
   {"id":"required-when-is-not-a-schema","declaration":{"secrets":{"token":{"required":true,"requiredWhen":{"type":5}}}},"error":"invalid-schema"},
-  {"id":"reference-to-something-that-is-not-a-schema","declaration":{"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"a":{"$ref":"#/x-shapes/a"}},"x-shapes":{"a":{"type":"string"}}}},"error":"invalid-schema"}
+  {"id":"reference-to-something-that-is-not-a-schema","declaration":{"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"a":{"$ref":"#/x-shapes/a"}},"x-shapes":{"a":{"type":"string"}}}},"error":"invalid-schema"},
+  {"id":"default-binding-with-refused-parameters","declaration":{"secrets":{"token":{"required":true,"default":{"provider":"env","parameters":{"name":"1BAD"}}}}},"error":"invalid-schema"},
+  {"id":"default-binding-for-a-provider-not-offered-here","declaration":{"secrets":{"token":{"required":true,"default":{"provider":"1password","parameters":{"ref":"op://Vault/Item/field"}}}}}}
 ]
