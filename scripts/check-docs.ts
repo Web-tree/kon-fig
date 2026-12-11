@@ -11,15 +11,18 @@ const LINK = /\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 export function relativeLinks(markdown: string): string[] {
   const text = markdown.replace(FENCE, "").replace(INLINE_CODE, "");
   return [...text.matchAll(LINK)]
-    .map(([, link]) => link)
+    .map(([, link]) => link ?? "")
     .filter((link) => !link.includes("://") && !link.startsWith("#") && !link.startsWith("mailto:"))
-    .map((link) => link.split("#", 1)[0])
+    .map((link) => link.split("#", 1)[0] ?? "")
     .filter(Boolean);
 }
 
-/** Files under root, skipping hidden directories such as .git and .orca. */
+/** Files under root, skipping installed packages and hidden directories such as .git and .orca. */
 function visibleFiles(root: string, pattern: string): string[] {
-  return [...new Glob(pattern).scanSync({ cwd: root })].sort().map((p) => join(root, p));
+  return [...new Glob(pattern).scanSync({ cwd: root })]
+    .filter((p) => !p.split("/").includes("node_modules"))
+    .sort()
+    .map((p) => join(root, p));
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -39,7 +42,7 @@ export function checkDocs(root: string): void {
   for (const page of pages) {
     const front = readFileSync(join(docs, page), "utf8").split("---", 3);
     assert(front[0] === "" && front[1]?.includes("title:"), `${page}: missing title frontmatter`);
-    assert(front[1].includes("description:"), `${page}: missing description frontmatter`);
+    assert(front[1]?.includes("description:"), `${page}: missing description frontmatter`);
   }
   for (const path of visibleFiles(root, "**/*.json")) {
     try {

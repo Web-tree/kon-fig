@@ -1,43 +1,9 @@
 [
-  {
-    "id": "equal-version-accepted",
-    "declarationSchemaVersion": 2,
-    "defaults": {"port": 80},
-    "layers": [{"schemaVersion": 2, "values": {"port": 8080}}],
-    "expected": {"port": 8080}
-  },
-  {
-    "id": "stale-version-rejected",
-    "declarationSchemaVersion": 2,
-    "defaults": {"port": 80},
-    "layers": [{"schemaVersion": 1, "values": {"port": 8080}}],
-    "error": "stale-schema"
-  },
-  {
-    "id": "future-version-rejected",
-    "declarationSchemaVersion": 2,
-    "defaults": {"port": 80},
-    "layers": [{"schemaVersion": 3, "values": {"port": 8080}}],
-    "error": "future-schema"
-  },
-  {
-    "id": "stale-layer-blocks-even-when-overridden",
-    "declarationSchemaVersion": 2,
-    "defaults": {"port": 80},
-    "layers": [
-      {"schemaVersion": 1, "values": {"port": 8080}},
-      {"schemaVersion": 2, "values": {"port": 9000}}
-    ],
-    "error": "stale-schema"
-  },
-  {
-    "id": "stale-layer-is-not-skipped",
-    "declarationSchemaVersion": 2,
-    "defaults": {"port": 80},
-    "layers": [
-      {"schemaVersion": 2, "values": {"port": 8080}},
-      {"schemaVersion": 1, "values": {}}
-    ],
-    "error": "stale-schema"
-  }
+  {"id":"equal-version-accepted","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":2,"values":{"port":8080}}],"expected":{"port":8080}},
+  {"id":"stale-version-rejected","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":1,"values":{"port":8080}}],"error":"stale-schema"},
+  {"id":"future-version-rejected","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":3,"values":{"port":8080}}],"error":"future-schema"},
+  {"id":"stale-layer-blocks-even-when-overridden","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":1,"values":{"port":8080}},{"schemaVersion":2,"values":{"port":9000}}],"error":"stale-schema"},
+  {"id":"stale-layer-is-not-skipped","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":2,"values":{"port":8080}},{"schemaVersion":1,"values":{}}],"error":"stale-schema"},
+  {"id":"future-version-tolerated-on-request","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":3,"values":{"port":8080}}],"options":{"allowFutureSchema":true},"expected":{"port":8080},"diagnostics":[{"code":"future-schema"}]},
+  {"id":"stale-version-never-tolerated","declarationSchemaVersion":2,"defaults":{"port":80},"layers":[{"schemaVersion":1,"values":{"port":8080}}],"options":{"allowFutureSchema":true},"error":"stale-schema"}
 ]

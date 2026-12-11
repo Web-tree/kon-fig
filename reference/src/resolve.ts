@@ -1,0 +1,351 @@
+// The resolution pipeline over supplied inputs: no filesystem, no process environment, no
+// providers other than `env`. Discovery and storage belong to a Filesystem-profile implementation.
+
+import Ajv2020 from "ajv/dist/2020";
+import declarationSchema from "../../schemas/declaration.schema.json";
+import layerSchema from "../../schemas/layer.schema.json";
+import { compose } from "./compose";
+import { resolveChain, type ChainEntry, type ContextDefinition, type Facts, type Selection } from "./contexts";
+import { checkEnvironmentBindings, environmentValues } from "./environment";
+import { formatPointer, isPrefix, parsePointer, put, valueAt, type Json, type JsonObject } from "./json";
+import { resolvePathValue } from "./paths";
+import { compileSchema, compileValidator, type Validator } from "./schema";
+import { requiredSecrets, resolveSecrets as fetchSecrets, secretReadiness, type EffectiveBindings } from "./secrets";
+import {
+  fail,
+  ResolutionError,
+  type Authority,
+  type Binding,
+  type Declaration,
+  type Diagnostic,
+  type Layer,
+  type LayerDocument,
+  type Operations,
+  type Scope,
+  type Source,
+} from "./types";
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+const validDeclaration = ajv.compile(declarationSchema);
+const validLayer = ajv.compile(layerSchema);
+
+export interface LayerInput {
+  scope: Exclude<Scope, "declaration" | "environment" | "invocation">;
+  context?: string;
+  profile?: string;
+  document: unknown;
+  /** For a checkout layer: established as the user's own file. */
+  own?: boolean;
+  /** Lowers a store that failed its ownership check to shared authority. */
+  authority?: Authority;
+  /** The directory of the document, which its relative path values resolve against. */
+  directory?: string;
+}
+
+export interface Request {
+  declaration: unknown;
+  /** Every layer document found; the resolver decides which apply and in what order. */
+  layers?: LayerInput[];
+  contexts?: { definitions: ContextDefinition[]; order?: string[]; selection?: Selection; remoteGrants?: string[] };
+  /** Workspace facts. Without them the caller vouches that the project layers it passes apply. */
+  facts?: Facts;
+  profile?: string;
+  registeredProfiles?: string[];
+  variables?: Record<string, string>;
+  overrides?: Operations;
+  options?: { strict?: boolean; allowFutureSchema?: boolean };
+  supportedExtensions?: string[];
+  home?: string;
+  checkout?: string;
+  declarationDirectory?: string;
+  /** The trusted base for relative path values from the environment and the invocation. */
+  overrideDirectory?: string;
+}
+
+export interface Resolution {
+  status: "ok" | "error";
+  ready: boolean;
+  componentId?: string;
+  schemaVersion?: number;
+  profile: string | null;
+  values?: JsonObject;
+  provenance?: Record<string, Source>;
+  contexts: ChainEntry[];
+  bindings?: EffectiveBindings;
+  secrets?: Record<string, { required: boolean; bound: boolean }>;
+  /** What a person still has to answer, with what an onboarding tool needs to ask and store it. */
+  missing: { pointer?: string; secret?: string; description?: string; recommendedScope?: Scope; personal?: boolean; target?: string | null }[];
+  diagnostics: Diagnostic[];
+}
+
+const SHARED_SCOPES: Scope[] = ["context-shared", "project-shared"];
+const RANK: Record<LayerInput["scope"], number> = {
+  system: 1,
+  global: 2,
+  "context-shared": 3,
+  "context-personal": 3,
+  "project-shared": 4,
+  "project-personal": 5,
+  checkout: 6,
+};
+
+export function acceptDeclaration(input: unknown, supportedExtensions: string[] = []): { declaration: Declaration; validator: Validator } {
+  if (!validDeclaration(input)) {
+    const first = validDeclaration.errors![0]!;
+    const format = first.instancePath === "/formatVersion" ? "unsupported-format" : "invalid-document";
+    fail(format, `declaration${first.instancePath} ${first.message}`);
+  }
+  const declaration = input as unknown as Declaration;
+  for (const extension of declaration.requiredExtensions ?? []) {
+    if (!supportedExtensions.includes(extension)) fail("unsupported-format", `required extension ${extension} is not supported`);
+  }
+  checkEnvironmentBindings(declaration.environment ?? {});
+  const validator = compileValidator(declaration.schema);
+  const wrong = validator.relaxed(declaration.defaults ?? {});
+  if (wrong.length > 0) fail("invalid-schema", `the declaration defaults are invalid: ${wrong[0]!.message}`, { pointer: wrong[0]!.pointer });
+
+  const settings = Object.entries(declaration.settings ?? {}).map(([pointer, entry]) => ({ tokens: parsePointer(pointer), entry }));
+  for (const { tokens, entry } of settings) {
+    if (entry.recommendedScope === undefined) continue;
+    const above = settings.filter((other) => isPrefix(other.tokens, tokens)).map((other) => other.entry);
+    const excluded =
+      above.some((other) => other.allowedScopes && !other.allowedScopes.includes(entry.recommendedScope!)) ||
+      (SHARED_SCOPES.includes(entry.recommendedScope) && above.some((other) => other.personal || other.securitySensitive));
+    if (excluded) fail("invalid-schema", `${formatPointer(tokens)} recommends a scope its restrictions exclude`, { pointer: formatPointer(tokens) });
+  }
+  for (const [name, secret] of Object.entries(declaration.secrets ?? {})) {
+    if (secret.requiredWhen !== undefined) {
+      try {
+        compileSchema(secret.requiredWhen);
+      } catch (error) {
+        if (error instanceof ResolutionError) fail("invalid-schema", `requiredWhen of secret ${name} is not a valid schema`, { secret: name });
+        throw error;
+      }
+    }
+  }
+  return { declaration, validator };
+}
+
+function authorityOf(input: LayerInput, facts: Facts | undefined): Authority {
+  if (input.authority === "shared" || SHARED_SCOPES.includes(input.scope)) return "shared";
+  if (input.scope === "checkout") return input.own === true && (facts === undefined || facts.approvedCheckout === true) ? "privileged" : "shared";
+  return "privileged";
+}
+
+function resolve(request: Request, requireReady: boolean): Resolution & { authored: Binding[]; declaration?: Declaration } {
+  const diagnostics: Diagnostic[] = [];
+  const result = (extra: Partial<Resolution>): Resolution & { authored: Binding[] } => ({
+    status: "error",
+    ready: false,
+    profile: request.profile ?? null,
+    contexts: [],
+    missing: [],
+    diagnostics,
+    authored: [],
+    ...extra,
+  });
+
+  try {
+    const { declaration, validator } = acceptDeclaration(request.declaration, request.supportedExtensions);
+    const identity = { componentId: declaration.id, schemaVersion: declaration.schemaVersion };
+
+    if (request.profile !== undefined && ![...(declaration.profiles ?? []), ...(request.registeredProfiles ?? [])].includes(request.profile)) {
+      fail("unknown-profile", `profile ${request.profile} is not registered for ${declaration.id}`);
+    }
+
+    const { chain, isAncestor } = resolveChain(request.contexts?.definitions ?? [], {
+      order: request.contexts?.order,
+      selection: request.contexts?.selection,
+      remoteGrants: request.contexts?.remoteGrants,
+      facts: request.facts,
+      home: request.home,
+    });
+
+    // Which layers apply, and in what order.
+    const applicable: { input: LayerInput; at: number }[] = [];
+    for (const input of request.layers ?? []) {
+      if (input.profile !== undefined && input.profile !== request.profile) continue;
+      let at = 0;
+      if (input.scope === "context-shared" || input.scope === "context-personal") {
+        at = chain.findIndex((entry) => entry.id === input.context);
+        if (at === -1) continue;
+        if (input.scope === "context-personal" && !chain[at]!.personal) {
+          diagnostics.push({
+            code: "association-required",
+            severity: "warning",
+            message: `the personal layer of context ${input.context} was not applied: this workspace is not associated with it`,
+            context: input.context,
+          });
+          continue;
+        }
+      }
+      if (input.scope === "project-personal" && request.facts !== undefined && request.facts.approvedCheckout !== true) {
+        diagnostics.push({
+          code: "association-required",
+          severity: "warning",
+          message: "the project-personal layer was not applied: this checkout is not approved for the project",
+        });
+        continue;
+      }
+      applicable.push({ input, at });
+    }
+    const order = (entry: { input: LayerInput; at: number }) => [
+      RANK[entry.input.scope],
+      entry.at,
+      entry.input.scope === "context-personal" ? 1 : 0,
+      entry.input.profile === undefined ? 0 : 1,
+    ];
+    applicable.sort((a, b) => {
+      const x = order(a);
+      const y = order(b);
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+      return 0;
+    });
+
+    const layers: (Layer & { directory?: string })[] = [];
+    for (const { input } of applicable) {
+      const where = { layer: { scope: input.scope, ...(input.context ? { context: input.context } : {}) } as Source };
+      if (!validLayer(input.document)) {
+        const first = validLayer.errors![0]!;
+        fail(first.instancePath === "/formatVersion" ? "unsupported-format" : "invalid-document", `the ${input.scope} layer${first.instancePath} ${first.message}`, where);
+      }
+      const document = input.document as unknown as LayerDocument;
+      if (document.componentId !== declaration.id) fail("invalid-document", `the ${input.scope} layer is for component ${document.componentId}`, where);
+      if (document.schemaVersion < declaration.schemaVersion) {
+        fail("stale-schema", `the ${input.scope} layer was written for schema version ${document.schemaVersion}, older than ${declaration.schemaVersion}`, where);
+      }
+      if (document.schemaVersion > declaration.schemaVersion) {
+        const message = `the ${input.scope} layer was written for schema version ${document.schemaVersion}, newer than ${declaration.schemaVersion}`;
+        if (!request.options?.allowFutureSchema) fail("future-schema", message, where);
+        diagnostics.push({ code: "future-schema", severity: "warning", message, ...where });
+      }
+      layers.push({
+        scope: input.scope,
+        ...(input.context !== undefined ? { context: input.context } : {}),
+        ...(input.profile !== undefined ? { profile: input.profile } : {}),
+        authority: authorityOf(input, request.facts),
+        values: document.values,
+        unset: document.unset,
+        useDefault: document.useDefault,
+        bindings: document.bindings,
+        directory: input.directory,
+      });
+    }
+    const environment = environmentValues(declaration.environment ?? {}, request.variables ?? {});
+    if (Object.keys(environment).length > 0) {
+      layers.push({ scope: "environment", authority: "privileged", values: environment, directory: request.overrideDirectory });
+    }
+    if (request.overrides) layers.push({ scope: "invocation", authority: "privileged", ...request.overrides, directory: request.overrideDirectory });
+
+    const composed = compose({
+      defaults: declaration.defaults ?? {},
+      settings: declaration.settings,
+      secrets: Object.keys(declaration.secrets ?? {}),
+      layers,
+      isAncestor,
+    });
+    diagnostics.push(...composed.diagnostics);
+    if (request.options?.strict) {
+      for (const diagnostic of diagnostics) {
+        if (["untrusted-source", "policy-denied", "unknown-secret"].includes(diagnostic.code)) diagnostic.severity = "error";
+      }
+    }
+
+    // Path settings become absolute paths, resolved against whoever supplied the winning value.
+    for (const [pointer, entry] of Object.entries(declaration.settings ?? {})) {
+      if (entry.pathKind === undefined) continue;
+      const tokens = parsePointer(pointer);
+      const value = valueAt(composed.values, tokens);
+      if (value === undefined) continue;
+      const source = composed.provenance[pointer];
+      const layer = layers.find((one) => source && one.scope === source.scope && one.context === source.context && one.profile === source.profile);
+      const supplied =
+        !source || source.scope === "declaration"
+          ? { authority: "privileged" as const, directory: request.declarationDirectory }
+          : { authority: layer?.authority ?? "shared", directory: layer?.directory };
+      try {
+        const resolved = resolvePathValue(value, entry, supplied, { home: request.home, checkout: request.checkout }, pointer);
+        put(valueAt(composed.values, tokens.slice(0, -1)) as JsonObject, tokens[tokens.length - 1]!, resolved);
+      } catch (error) {
+        if (!(error instanceof ResolutionError)) throw error;
+        diagnostics.push(...error.diagnostics);
+      }
+    }
+
+    diagnostics.push(...validator.full(composed.values as Json));
+    diagnostics.push(...secretReadiness(declaration, composed.values, composed.bindings));
+
+    const required = requiredSecrets(declaration, composed.values);
+    const ready = !diagnostics.some((diagnostic) => diagnostic.severity === "error");
+    const authored = layers.flatMap((layer) => (layer.authority === "privileged" ? Object.values(layer.bindings ?? {}) : [])).filter((b): b is Binding => b !== null);
+    const full = result({
+      ...identity,
+      status: ready ? "ok" : "error",
+      ready,
+      values: composed.values,
+      provenance: composed.provenance,
+      contexts: chain,
+      bindings: composed.bindings,
+      secrets: Object.fromEntries(Object.keys(required).map((name) => [name, { required: required[name]!, bound: name in composed.bindings }])),
+      missing: diagnostics
+        .filter((diagnostic) => diagnostic.code === "missing-value" || diagnostic.code === "missing-binding")
+        .map((diagnostic) => {
+          if (diagnostic.secret !== undefined) {
+            const description = declaration.secrets?.[diagnostic.secret]?.description;
+            return { secret: diagnostic.secret, ...(description !== undefined ? { description } : {}) };
+          }
+          const pointer = diagnostic.pointer!;
+          const entry = declaration.settings?.[pointer];
+          const tokens = parsePointer(pointer);
+          const personal = Object.entries(declaration.settings ?? {}).some(([at, above]) => above.personal && isPrefix(parsePointer(at), tokens));
+          const scope = entry?.recommendedScope;
+          // A context scope is written to the innermost context; with none in effect there is no target yet.
+          const innermost = chain[chain.length - 1]?.id;
+          const target = scope === "context-shared" || scope === "context-personal" ? (innermost ? `${scope}:${innermost}` : null) : scope;
+          return {
+            pointer,
+            ...(entry?.description !== undefined ? { description: entry.description } : {}),
+            ...(scope !== undefined ? { recommendedScope: scope, target } : {}),
+            ...(personal ? { personal: true } : {}),
+          };
+        }),
+    });
+    if (requireReady && !ready) {
+      // A failed load returns diagnostics and no consumable configuration.
+      delete full.values;
+      delete full.provenance;
+      delete full.bindings;
+    }
+    return { ...full, authored, declaration };
+  } catch (error) {
+    if (!(error instanceof ResolutionError)) throw error;
+    diagnostics.push(...error.diagnostics);
+    return result({});
+  }
+}
+
+const published = (resolution: Resolution & { authored?: Binding[]; declaration?: Declaration }): Resolution => {
+  const { authored, declaration, ...rest } = resolution;
+  void authored;
+  void declaration;
+  return rest;
+};
+
+/** What an application calls: validated values, or diagnostics and nothing to consume. */
+export const load = (request: Request): Resolution => published(resolve(request, true));
+
+/** What an editor calls: everything known, ready or not, without touching a provider. */
+export const inspect = (request: Request): Resolution => published(resolve(request, false));
+
+/** A load followed by one secret request: every named secret, or an error and none. */
+export function loadSecrets(request: Request, names: string[]): Resolution & { released?: Record<string, string> } {
+  const resolution = resolve(request, true);
+  if (resolution.status !== "ok") return published(resolution);
+  try {
+    const { secrets, diagnostics } = fetchSecrets(resolution.declaration!, names, resolution.bindings!, resolution.authored, request.variables ?? {});
+    return { ...published(resolution), diagnostics: [...resolution.diagnostics, ...diagnostics], released: secrets };
+  } catch (error) {
+    if (!(error instanceof ResolutionError)) throw error;
+    return { ...published(resolution), status: "error", diagnostics: [...resolution.diagnostics, ...error.diagnostics] };
+  }
+}
