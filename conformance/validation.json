@@ -1,0 +1,14 @@
+[
+  {"id":"valid","schema":{"type":"object","properties":{"port":{"type":"integer"}},"required":["port"]},"value":{"port":1},"diagnostics":[]},
+  {"id":"required-missing","schema":{"type":"object","properties":{"port":{"type":"integer"}},"required":["port"]},"value":{},"diagnostics":[{"code":"missing-value","pointer":"/port"}]},
+  {"id":"nested-required-missing","schema":{"type":"object","properties":{"server":{"type":"object","properties":{"host":{"type":"string"}},"required":["host"]}},"required":["server"]},"value":{"server":{}},"diagnostics":[{"code":"missing-value","pointer":"/server/host"}]},
+  {"id":"wrong-type","schema":{"type":"object","properties":{"port":{"type":"integer"}}},"value":{"port":"x"},"diagnostics":[{"code":"invalid-value","pointer":"/port"}]},
+  {"id":"missing-and-invalid-together","schema":{"type":"object","properties":{"port":{"type":"integer"},"host":{"type":"string"}},"required":["host"]},"value":{"port":"x"},"diagnostics":[{"code":"missing-value","pointer":"/host"},{"code":"invalid-value","pointer":"/port"}]},
+  {"id":"conditionally-required-missing","schema":{"type":"object","if":{"properties":{"kind":{"const":"jira"}},"required":["kind"]},"then":{"required":["site"]}},"value":{"kind":"jira"},"diagnostics":[{"code":"missing-value","pointer":"/site"}]},
+  {"id":"condition-not-met","schema":{"type":"object","if":{"properties":{"kind":{"const":"jira"}},"required":["kind"]},"then":{"required":["site"]}},"value":{"kind":"file"},"diagnostics":[]},
+  {"id":"dependent-required-missing","schema":{"type":"object","dependentRequired":{"a":["b"]}},"value":{"a":1},"diagnostics":[{"code":"missing-value","pointer":"/b"}]},
+  {"id":"required-under-any-of-is-not-a-missing-value","schema":{"type":"object","anyOf":[{"required":["a"]},{"required":["b"]}]},"value":{},"diagnostics":[{"code":"invalid-value","pointer":""}]},
+  {"id":"missing-name-is-escaped","schema":{"type":"object","required":["a/b"]},"value":{},"diagnostics":[{"code":"missing-value","pointer":"/a~1b"}]},
+  {"id":"required-through-reference","schema":{"type":"object","properties":{"server":{"$ref":"#/$defs/server"}},"$defs":{"server":{"type":"object","properties":{"host":{"type":"string"}},"required":["host"]}}},"value":{"server":{}},"diagnostics":[{"code":"missing-value","pointer":"/server/host"}]},
+  {"id":"required-under-items-is-invalid-value","schema":{"type":"object","properties":{"many":{"type":"array","items":{"$ref":"#/$defs/server"}}},"$defs":{"server":{"type":"object","properties":{"host":{"type":"string"}},"required":["host"]}}},"value":{"many":[{}]},"diagnostics":[{"code":"invalid-value","pointer":"/many/0"}]}
+]

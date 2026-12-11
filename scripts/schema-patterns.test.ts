@@ -6,7 +6,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const load = async (path: string) => Bun.file(join(root, path)).json();
 const pattern = (schema: { properties: Record<string, { pattern: string; maxLength?: number }> }, key: string) => {
-  const { pattern, maxLength = Infinity } = schema.properties[key];
+  const { pattern, maxLength = Infinity } = schema.properties[key]!;
   const regex = new RegExp(pattern, "u");
   return (value: string) => value.length <= maxLength && regex.test(value);
 };

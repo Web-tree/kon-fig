@@ -1,0 +1,17 @@
+[
+  {"id":"relative-to-its-document","metadata":{"pathKind":"file"},"value":"gate.dot","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"expected":"/repo/.konfig/components/org.example.app/gate.dot"},
+  {"id":"dot-segments-normalized","metadata":{"pathKind":"file"},"value":"a/./b/../c.dot","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"expected":"/repo/.konfig/components/org.example.app/a/c.dot"},
+  {"id":"shared-source-may-not-leave-its-directory","metadata":{"pathKind":"file"},"value":"../../../secrets.txt","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"error":"path-denied"},
+  {"id":"shared-source-may-not-name-its-directory-prefix","metadata":{"pathKind":"file"},"value":"../org.example.app-other/x","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"error":"path-denied"},
+  {"id":"shared-source-absolute-denied","metadata":{"pathKind":"file"},"value":"/etc/passwd","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"error":"path-denied"},
+  {"id":"shared-source-home-denied","metadata":{"pathKind":"file"},"value":"~/.ssh/id_rsa","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"home":"/home/u","error":"path-denied"},
+  {"id":"privileged-absolute","metadata":{"pathKind":"file"},"value":"/etc/app/template.html","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"expected":"/etc/app/template.html"},
+  {"id":"privileged-home","metadata":{"pathKind":"file"},"value":"~/Media/template.html","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"home":"/home/u","expected":"/home/u/Media/template.html"},
+  {"id":"home-without-home-directory","metadata":{"pathKind":"file"},"value":"~/x","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"error":"path-denied"},
+  {"id":"privileged-relative-may-leave","metadata":{"pathKind":"file"},"value":"../shared/template.html","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"expected":"/home/u/.config/konfig/components/shared/template.html"},
+  {"id":"checkout-base","metadata":{"pathKind":"folder","pathBase":"checkout","pathMustExist":false},"value":"docs/meetings","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"checkout":"/repo","expected":"/repo/docs/meetings"},
+  {"id":"checkout-base-without-workspace","metadata":{"pathKind":"folder","pathBase":"checkout","pathMustExist":false},"value":"docs/meetings","source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"error":"path-denied"},
+  {"id":"checkout-base-shared-may-not-leave","metadata":{"pathKind":"folder","pathBase":"checkout","pathMustExist":false},"value":"../outside","source":{"authority":"shared","directory":"/repo/.konfig/components/org.example.app"},"checkout":"/repo","error":"path-denied"},
+  {"id":"no-trusted-base","metadata":{"pathKind":"file"},"value":"gate.dot","source":{"authority":"privileged"},"error":"path-denied"},
+  {"id":"not-a-string","metadata":{"pathKind":"file"},"value":5,"source":{"authority":"privileged","directory":"/home/u/.config/konfig/components/org.example.app"},"error":"invalid-value"}
+]

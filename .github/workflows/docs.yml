@@ -1,4 +1,4 @@
-name: Documentation checks
+name: Checks
 on:
   pull_request:
   push:
@@ -11,5 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun test scripts
-      - run: bun scripts/check-docs.ts
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run check
