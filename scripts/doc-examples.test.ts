@@ -18,7 +18,7 @@ const validators = {
 
 type Kind = keyof typeof validators;
 function kindOf(document: Record<string, unknown>): Kind | null {
-  if (document.formatVersion === undefined) return null; // a result or a fragment, not an envelope
+  if (document.formatVersion === undefined || "status" in document) return null; // a result or a fragment, not an envelope
   if ("schema" in document) return "declaration";
   if ("componentId" in document) return "layer";
   if ("match" in document || "parent" in document) return "id" in document ? "context" : "context-personal";

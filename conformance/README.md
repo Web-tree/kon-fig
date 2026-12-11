@@ -21,16 +21,16 @@ The repository's [reference resolver](../reference/README.md) runs all of them w
 | project-id.json | Project-ID grammar and its storage location | `projectId`; `expectedPath` relative to components/<component-id>/ |
 | remote-normalization.json | Remote URL normalization | `url`; `expected` is the normalized remote, or null when the URL yields no fact |
 | context-match.json | Rule operators and glob patterns | `rule`, `subject`, `home`; `expected` is whether it matches |
-| context-order.json | Which contexts are in effect, their order, why, and whether the personal layer applies | `contexts` (each with `match` and `personalMatch`), `order`, `facts`, `selection`, `remoteGrants`; `expected` is the chain |
-| profiles.json | Profile registration and overlay order | `declaredProfiles`, `registeredProfiles`, `profile`, `layers` with `scope` and `profile` |
+| context-order.json | Which contexts are in effect, their order, why, and whether the personal layer applies | `contexts` (each with `match`, the shared definition's rules, and `personalMatch`, the personal one's), `order`, `facts`, `selection`, `remoteGrants`; `expected` is the chain. An entry states `rule` only where the case is about it |
+| profiles.json | Profile registration and overlay order | `declaredProfiles`, `registeredProfiles`, `profile`, `contexts`, `layers` with `scope`, `context` and `profile` |
 | authority.json | What each source may contribute; discarded operations; strict mode | `settings`, `secrets`, `layers` with `scope`, `own` and `authority`, `facts`, `options`; `expectedBindings` |
 | relaxed-validation.json | Relaxed validation of defaults and single layers | `schema`, `candidate`, `valid` |
 | validation.json | Full validation and the missing-value rule | `schema`, `value`, `diagnostics` |
-| secrets.json | Readiness without a provider; resolution with `env`; audience; `cacheEnv` | `secrets`, `layers`, `variables`, `request`; `expected` holds `ready`, `required`, `released`, `diagnostics` |
-| paths.json | Path settings, lexically: bases, home, containment | `metadata`, `value`, `source` (authority and directory), `home`, `checkout` |
+| secrets.json | Readiness without a provider; resolution with `env`; audience; `cacheEnv` and the session variable | `secrets`, `layers`, `variables`, `request`; `expected` holds `ready`, `required`, `released`, `bindingKeys`, `diagnostics` |
+| paths.json | Path settings, lexically: bases, home, containment | `metadata`, `value`, `source` (authority and directory), `home`, `checkout`, `directory` (what the request is resolved for) |
 | resolution.json | Whole requests with full documents, used by the [walkthrough](../docs/guides/walkthrough.md) | `declarations`, and per case the request and the expected result |
 
-In `authority.json` a checkout layer is the user's own only with `own: true` and an approved checkout; `authority: "shared"` marks a user store that failed its ownership check. In `secrets.json` a case with `request` performs a load and one secret request, and `released` is absent whenever the request fails.
+In `authority.json` a checkout layer is the user's own only with `own: true` and an approved checkout; `authority: "shared"` marks a user store that failed its ownership check. In `secrets.json` a case with `request` performs a load and one secret request, and `released` is absent whenever the request fails. In `resolution.json` the expected `missing` is what inspect reports for the same request; a failed load itself returns diagnostics and nothing else.
 
 `scripts/schema-patterns.test.ts` also checks project-id.json against the schema patterns.
 

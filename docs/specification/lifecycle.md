@@ -21,10 +21,13 @@ Before persisting, a management implementation MUST:
 
 - check the proposed document against the [layer schema](../../schemas/layer.schema.json) and apply [relaxed validation](documents.md#defaults-and-relaxed-validation) to its values;
 - refuse any operation that resolution would discard for the target scope: a binding or a personal or security-sensitive location in a shared scope, or a location whose `allowedScopes` exclude the scope;
+- refuse a path setting whose value would fail [path resolution](files.md#file-and-folder-values) from the target layer: one that escapes, or that must exist and does not;
 - refuse a value that looks like a literal secret where a binding belongs, on a best-effort basis;
 - compare the document with the revision or digest the edit expected and fail with `write-conflict` if it changed.
 
-It then stamps the declaration's schema version and writes with atomic replacement, restricted permissions for personal files, and locking or equivalent concurrency control. Never silently edit a different scope. Multi-file transactions MUST be recoverable; a partial update cannot appear as a successful transaction.
+It then stamps the declaration's schema version, writes the schema snapshot beside the document, and writes with atomic replacement, restricted permissions for personal files, and locking or equivalent concurrency control. When it creates a checkout layer inside a version-controlled working tree it MUST make sure the file and its snapshot are ignored there, adding the ignore rule if needed.
+
+An edit can also replace a layer document whole. The result of an edit names the scope, the location of the document written, its new revision, the schema version stamped, the snapshot location, the journal depth and whether an ignore rule was added, so that a tool can tell the person exactly which file changed. Never silently edit a different scope. Multi-file transactions MUST be recoverable; a partial update cannot appear as a successful transaction.
 
 ### Journal
 
@@ -38,7 +41,7 @@ A higher version usually means the application was rolled back to an older relea
 
 Migration is a separate authorized operation; load must not mutate files. Migration must preserve component identity, scope, profile, secret classification and authored intent. A dry run describes changes without secrets; deterministic migrations are preferred. Executable migration code is a privileged operation. Rollback must check current revisions and must not overwrite concurrent edits.
 
-Retain a schema snapshot or immutable schema digest with sufficient access to reconstruct prior meaning: a migration compares the schema a layer was written against with the current one, and where a setting kept its name but changed its meaning, the stored value is reinterpreted or the person is asked. A setting that was added needs no migration and surfaces as a missing value; one that was removed fails validation and is dropped by migration. State records and backups MUST exclude resolved secrets and be access-controlled. Version changes to the standard do not imply component migrations.
+The schema snapshot is `{"formatVersion": 1, "componentId": …, "schemaVersion": …, "schema": …, "settings": …}`: the structural schema and setting metadata of the declaration the layer was written against. A management implementation MUST write it with every edit. A migration compares the schema a layer was written against with the current one, and where a setting kept its name but changed its meaning, the stored value is reinterpreted or the person is asked. A setting that was added needs no migration and surfaces as a missing value; one that was removed fails validation and is dropped by migration. State records and backups MUST exclude resolved secrets and be access-controlled. Version changes to the standard do not imply component migrations.
 
 ## Import/export
 

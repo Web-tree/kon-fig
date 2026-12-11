@@ -89,14 +89,15 @@
         "/output/directory": {
           "description": "Where reports are written",
           "pathKind": "folder",
-          "pathBase": "checkout",
+          "pathBase": "workspace",
           "pathMustExist": false
         }
       },
       "secrets": {
         "uploadToken": {
           "description": "Token for the report server",
-          "required": true
+          "required": true,
+          "recommendedScope": "global"
         }
       },
       "environment": {
@@ -130,6 +131,7 @@
       },
       "home": "/home/ada",
       "checkout": "/home/ada/work/acme/quarterly",
+      "directory": "/home/ada/work/acme/quarterly",
       "facts": {
         "projectId": "acme/quarterly",
         "approvedCheckout": true,
@@ -261,6 +263,11 @@
           {
             "id": "acme",
             "via": "path",
+            "rule": {
+              "kind": "path",
+              "operator": "prefix",
+              "value": "~/work/acme"
+            },
             "personal": true
           }
         ]
@@ -285,6 +292,7 @@
       },
       "home": "/home/ada",
       "checkout": "/home/ada/work/acme/quarterly",
+      "directory": "/home/ada/work/acme/quarterly",
       "facts": {
         "projectId": "acme/quarterly",
         "approvedCheckout": true,
@@ -421,6 +429,11 @@
           {
             "id": "acme",
             "via": "path",
+            "rule": {
+              "kind": "path",
+              "operator": "prefix",
+              "value": "~/work/acme"
+            },
             "personal": true
           }
         ]
@@ -445,6 +458,7 @@
       },
       "home": "/home/ada",
       "checkout": "/home/ada/work/acme/quarterly",
+      "directory": "/home/ada/work/acme/quarterly",
       "facts": {
         "projectId": "acme/quarterly",
         "approvedCheckout": true,
@@ -549,6 +563,7 @@
       },
       "home": "/home/ada",
       "checkout": "/home/ada/work/acme/quarterly",
+      "directory": "/home/ada/work/acme/quarterly",
       "facts": {
         "projectId": "acme/quarterly",
         "approvedCheckout": true,
@@ -654,7 +669,7 @@
             "pointer": "/server/url"
           },
           {
-            "code": "policy-denied",
+            "code": "untrusted-source",
             "pointer": "/author"
           },
           {
@@ -683,6 +698,7 @@
       },
       "home": "/home/ada",
       "checkout": "/home/ada/work/acme/quarterly",
+      "directory": "/home/ada/work/acme/quarterly",
       "facts": {
         "projectId": "acme/quarterly",
         "approvedCheckout": true,
@@ -740,6 +756,7 @@
         ],
         "missing": [
           {
+            "code": "missing-value",
             "pointer": "/author",
             "description": "Name printed on each report",
             "recommendedScope": "global",
@@ -747,14 +764,18 @@
             "personal": true
           },
           {
+            "code": "missing-value",
             "pointer": "/server/url",
             "description": "Where finished reports are uploaded",
             "recommendedScope": "context-personal",
             "target": "context-personal:acme"
           },
           {
+            "code": "missing-binding",
             "secret": "uploadToken",
-            "description": "Token for the report server"
+            "description": "Token for the report server",
+            "recommendedScope": "global",
+            "target": "global"
           }
         ]
       }
@@ -842,6 +863,11 @@
           {
             "id": "acme",
             "via": "remote",
+            "rule": {
+              "kind": "remote",
+              "operator": "glob",
+              "value": "github.com/acme/**"
+            },
             "personal": false
           }
         ],
@@ -854,6 +880,15 @@
             "code": "missing-value",
             "pointer": "/server/url"
           }
+        ],
+        "missing": [
+          {
+            "code": "missing-value",
+            "pointer": "/server/url",
+            "description": "Where finished reports are uploaded",
+            "recommendedScope": "context-personal",
+            "target": null
+          }
         ]
       }
     },
@@ -861,6 +896,7 @@
       "id": "walkthrough-outside-a-workspace",
       "declaration": "reportgen",
       "home": "/home/ada",
+      "directory": "/tmp/scratch",
       "facts": {
         "paths": [
           "/tmp/scratch"
@@ -891,17 +927,26 @@
         }
       ],
       "expected": {
-        "status": "error",
-        "diagnostics": [
-          {
-            "code": "path-denied",
-            "pointer": "/output/directory"
-          }
-        ]
+        "status": "ok",
+        "values": {
+          "author": "Ada Lovelace",
+          "output": {
+            "directory": "/tmp/scratch/reports",
+            "format": "pdf"
+          },
+          "server": {
+            "url": "https://reports.example.org",
+            "timeout": 30
+          },
+          "tags": [
+            "draft"
+          ]
+        },
+        "contexts": []
       }
     },
     {
-      "id": "walkthrough-outside-a-workspace-with-absolute-output",
+      "id": "walkthrough-home-relative-output",
       "declaration": "reportgen",
       "home": "/home/ada",
       "facts": {

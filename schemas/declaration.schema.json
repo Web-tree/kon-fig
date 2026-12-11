@@ -105,7 +105,7 @@
           "pathBase": {
             "enum": [
               "document",
-              "checkout"
+              "workspace"
             ]
           },
           "pathMustExist": {
@@ -137,6 +137,40 @@
           },
           "requiredWhen": {
             "type": "object"
+          },
+          "recommendedScope": {
+            "enum": [
+              "system",
+              "global",
+              "context-personal",
+              "project-personal",
+              "checkout"
+            ]
+          },
+          "default": {
+            "type": "object",
+            "required": [
+              "provider",
+              "parameters"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9.-]*$"
+              },
+              "parameters": {
+                "type": "object"
+              },
+              "audience": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cacheEnv": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+              }
+            }
           }
         }
       },

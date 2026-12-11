@@ -13,7 +13,7 @@ It is not a product and not a certified implementation. There is no CLI, no pack
 | Environment bindings | `src/environment.ts` |
 | Context rules, glob patterns, remote normalization, chain order, association | `src/contexts.ts` |
 | Structural validation, relaxed validation, missing values | `src/schema.ts` |
-| Secret readiness, the `env` provider, the `cacheEnv` rules | `src/secrets.ts` |
+| Secret readiness, the `env` provider, `cacheEnv`, the session variable and binding keys | `src/secrets.ts` |
 | Path settings, lexically | `src/paths.ts` |
 | The pipeline: declaration acceptance, layer order, profiles, schema versions, load and inspect | `src/resolve.ts` |
 

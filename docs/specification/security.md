@@ -31,12 +31,12 @@ A checkout layer is established as the user's own only when all of the following
 
 - the checkout is an [approved checkout](identity.md#registration-and-association) of its project;
 - the document is a regular file owned by the principal whose canonical path lies inside the canonical checkout root;
-- where the checkout is under version control, the version-control system positively reports that it does not track the file. A missing tool, an error or any other answer counts as doubt.
+- where the file lies inside one or more version-controlled working trees, including a nested repository or submodule, every one of them positively reports that it does not track the file. A missing tool, an error or any other answer counts as doubt.
 
 A shared source MAY set ordinary values in the scopes a setting allows. It MUST NOT, without an explicit grant:
 
 - supply or suppress secret bindings;
-- write a location marked `personal` or `securitySensitive`;
+- write a location marked `personal` or `securitySensitive`, which includes unsetting it, restoring its default, or replacing or removing an ancestor of it;
 - supply executable content or instructions that are run.
 
 Path settings have their own rule: a shared source's path value must stay inside the directory it resolves against, and a violation fails the load (see [file and folder values](files.md#file-and-folder-values)).
@@ -45,11 +45,21 @@ Path settings have their own rule: a shared source's path value must stay inside
 
 An operation that authority, `allowedScopes` or operator policy does not allow is **discarded**: it is never applied, the remainder of its layer applies, and the resolver reports it — `untrusted-source` when the source lacks authority, `policy-denied` when a scope restriction or operator policy excludes it — as a warning naming the layer and the location or secret, without the value. When both reasons apply, it reports `untrusted-source`. A cloned project can therefore never point a credential at a command of its own, and cannot break resolution for everyone by trying.
 
-A request MAY set **strict** mode, in which any discarded operation fails the load instead. A management implementation MUST refuse to write an operation that would be discarded.
+A binding from a shared source is reported as `untrusted-source` whether or not its name is declared; a binding from a privileged source for an undeclared name is discarded as `unknown-secret`.
+
+A request MAY set **strict** mode, in which every discarded operation (`untrusted-source`, `policy-denied`, `unknown-secret`) is an error and fails the load instead. A management implementation MUST refuse to write an operation that would be discarded.
 
 ## Capabilities
 
 Policy decisions are independent of configuration precedence and cannot be relaxed by ordinary layers. Deny by default for secret release, arbitrary file access, command execution, network/schema fetching and extension loading. Approval identifies principal, component/declaration identity, capability, resource, workspace association, profile and content digest where executable content is involved. Revocation or changed approved content invalidates the grant. A grant to read a secret is not a grant to execute a command.
+
+This draft defines these grants. Each is recorded in the registry by an explicit act of the operator, names exactly one subject, and can be listed and revoked:
+
+| Grant | Effect |
+| --- | --- |
+| Checkout approval | The checkout is an approved checkout of the named project |
+| Remote association, per context | A `remote` match associates the workspace with that context, so its personal layer applies |
+| Sensitive shared layer, per context | That context's shared layer may write `securitySensitive` locations. It trusts whoever can edit that layer |
 
 A binding the principal stores in a privileged layer is the principal's approval for that provider reference, for that component, in the workspaces where that layer applies. It approves nothing else.
 

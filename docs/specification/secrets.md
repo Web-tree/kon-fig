@@ -22,10 +22,12 @@ A configuration document never contains a secret. It contains a reference saying
 
 | Property | Meaning |
 | --- | --- |
-| `required` | Whether the component needs the secret to work |
+| `required` | Whether the component needs the secret to work. This member is mandatory |
 | `requiredWhen` | A JSON Schema, in the declaration's dialect, applied to the effective values. When present, the secret is required only if `required` is true and the effective values validate against it |
 | `audience` | An opaque identifier of where the secret is meant to be used |
 | `allowEmpty` | Whether an empty resolved value is acceptable; default false |
+| `recommendedScope` | Where an editor should offer to store the binding; advisory. It MUST be a scope that can be privileged: not `context-shared` or `project-shared` |
+| `default` | A binding used when no layer binds the secret, such as an environment variable the application documents. It is a reference like any other, never a secret |
 | `description` | Text for people and editors |
 
 A logical name uses ASCII letters, digits, `_` and `-`, begins with a letter, and is at most 64 characters.
@@ -53,7 +55,7 @@ Bindings live separately from values, in a layer's `bindings` map. A binding MUS
 | `audience` | Optional. Restricts the binding to secrets declared with exactly this audience |
 | `cacheEnv` | Optional. Name of an environment variable that may already hold the secret; see [session cache](#session-cache) |
 
-Composition treats each logical name as one unit: a higher layer's binding replaces the lower one whole, so a change of provider never keeps parameters from the previous one. A binding of null suppresses an inherited binding. Pointer operations on values do not affect bindings.
+Composition treats each logical name as one unit: a higher layer's binding replaces the lower one whole, so a change of provider never keeps parameters from the previous one. A declared `default` binding is the lowest, with the scope `declaration`. A binding of null suppresses an inherited binding, a declared default included. Pointer operations on values do not affect bindings.
 
 Only a [privileged](security.md#baseline-policy) layer may contribute or suppress a binding. A binding from a shared layer is discarded and reported as `untrusted-source`. A binding for a name the declaration does not define is discarded and reported as `unknown-secret`, a warning.
 
@@ -62,11 +64,11 @@ Only a [privileged](security.md#baseline-policy) layer may contribute or suppres
 Configuration is ready when the effective values are valid and every required secret can, in principle, be fetched. The resolver decides this without invoking a provider:
 
 - A required secret with no effective binding is `missing-binding`.
-- A binding whose provider the implementation does not offer is `provider-unavailable`.
+- A binding whose provider the implementation does not offer, including a reserved name it does not know, is `provider-unavailable`.
 - A binding whose parameters its provider's schema refuses is `invalid-binding`.
 - A binding whose `audience` differs from the declared audience is `policy-denied`. Audiences compare as exact strings.
 
-Each of these fails the load when the secret is required and is a warning when it is optional. A secret that is not required under `requiredWhen` is optional. Readiness says nothing about whether a credential works: a valid reference is not a working credential, and verification is a separate, explicitly requested consumer operation.
+For one binding the checks run in that order and the first that applies is reported. Each of these fails the load when the secret is required and is a warning when it is optional. A secret that is not required under `requiredWhen` is optional. Readiness says nothing about whether a credential works: a valid reference is not a working credential, and verification is a separate, explicitly requested consumer operation.
 
 A consumer that needs none of a component's secrets for a particular task still loads successfully only when the required ones are bound; a secret is fetched only when requested.
 
@@ -94,8 +96,16 @@ A command-line consumer is a new process on every call, so a provider that asks 
 
 - The same authorization checks apply as for a provider call.
 - An empty or whitespace-only variable is unseeded: resolution continues with the provider.
-- If two bindings that differ in provider or parameters, anywhere in the layers of the snapshot, name the same variable, the variable could hold either secret. It is then ignored for both, each resolves from its provider, and the resolver reports `cache-conflict`, a warning.
+- If two bindings that differ in provider or parameters, anywhere in the privileged layers of the snapshot, name the same variable, the variable could hold either secret. Discarded bindings do not count, so a shared layer cannot switch the cache off. It is then ignored for both, each resolves from its provider, and the resolver reports `cache-conflict`, a warning.
 - The resolver never sets the variable and never offers a way to print a secret so that it can be exported.
 - Operator policy MAY disable `cacheEnv`.
 
-**Implementation caches.** A cache is optional, memory-only by default, scoped to principal, component, binding identity and authorization, and invalidated on relevant changes. A resolved secret MUST NOT be written to disk as a cache. Do not treat ambient environment caching as a security boundary.
+**Session variable.** Something that outlives one process, such as a shell session, an editor or an agent harness, can hold secrets it has already obtained and hand them to later resolver processes in one environment variable, `KONFIG_SECRETS`. Its value is a JSON object mapping a **binding key** to a secret. The binding key is the SHA-256, in lowercase hexadecimal, of the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) canonical JSON of `{"parameters": …, "provider": …}`; `audience` and `cacheEnv` are not part of it. Rules:
+
+- The resolver reads the variable and never sets it. A value that is not a JSON object, and any entry that is not a non-blank string, is ignored.
+- A binding's own `cacheEnv` is consulted first, then the session variable, then the provider.
+- The same authorization checks apply as for a provider call.
+- A secret request can report, beside each secret, the binding key it was resolved from, so that the session host can fill the variable; see the [CLI binding](cli.md#secrets). A secret answered from `cacheEnv` reports no key.
+- Operator policy MAY disable the session variable.
+
+**Implementation caches.** Any further cache is optional, memory-only, scoped to principal, component, binding identity and authorization, and invalidated on relevant changes. A resolved secret MUST NOT be written to disk as a cache. Do not treat ambient environment caching as a security boundary.

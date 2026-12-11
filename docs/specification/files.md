@@ -17,18 +17,18 @@ K/
   declarations/<component-id>/declaration.json            registered declaration
   components/<component-id>/config.json                   global
   components/<component-id>/projects/<project-id>/config.json   project-personal
-  contexts/order.json                                     order of contexts, a JSON array of IDs
   contexts/<context-id>/context.json                      shared definition
-  contexts/<context-id>/context.me.json                   personal definition
   contexts/<context-id>/components/<component-id>/config.json      context-shared
-  contexts/<context-id>/components/<component-id>/config.me.json   context-personal
+  personal/contexts/order.json                            order of contexts
+  personal/contexts/<context-id>/context.me.json          personal definition
+  personal/contexts/<context-id>/components/<component-id>/config.me.json   context-personal
 <checkout>/.konfig/
   project.json                                            project manifest
   components/<component-id>/config.json                   project-shared
   components/<component-id>/config.local.json             checkout
 ```
 
-For every base document named X.json, profile P uses sibling X.profile.P.json (including config.me.profile.P.json and config.local.profile.P.json). System storage uses the platform administrator-controlled root with the same `declarations` and `components` layout; a system `components/<component-id>/config.json` is the system layer. Files a declaration's defaults refer to sit beside `declaration.json`. Checkout-local files SHOULD be ignored by version control, and a management implementation that creates one SHOULD add the ignore rule; they MUST NOT be trusted merely because ignored (see [baseline policy](security.md#baseline-policy)). A hidden entry in a storage directory, such as `.git` when a store is itself a clone, is skipped silently. Shared and personal stores MUST be kept distinct. Registry serialization is implementation-specific in this draft; exchanging registry authorization is not supported.
+For every base document named X.json, profile P uses sibling X.profile.P.json (including config.me.profile.P.json and config.local.profile.P.json). Beside each layer document `X.json` a management implementation keeps `X.schema-snapshot.json`, the [schema snapshot](lifecycle.md#schema-evolution) the layer was last written against; it is shared or ignored together with its layer. System storage uses the platform administrator-controlled root with the same `declarations` and `components` layout; a system `components/<component-id>/config.json` is the system layer. Files a declaration's defaults refer to sit beside `declaration.json`. Checkout-local files SHOULD be ignored by version control, and a management implementation that creates one SHOULD add the ignore rule; they MUST NOT be trusted merely because ignored (see [baseline policy](security.md#baseline-policy)). A hidden entry in a storage directory, such as `.git` when a store is itself a clone, is skipped silently. Shared and personal stores MUST be kept distinct. A directory under `contexts/` is meant to be passed to colleagues, for example as a repository of its own, so it holds only the shared definition and shared layers of one context. Everything personal about a context lives under `personal/contexts/`, which is never shared. A personal document (`*.me.json`) found under `contexts/` MUST NOT be read and is reported as `untrusted-source`. The order list is `{"formatVersion": 1, "order": ["<context-id>", …]}`. Registry serialization is implementation-specific in this draft; exchanging registry authorization is not supported.
 
 ## Safe path segments
 
@@ -43,17 +43,17 @@ Some settings are a whole file or folder rather than a value: a template, a work
 | Metadata | Values | Meaning |
 | --- | --- | --- |
 | `pathKind` | `file`, `folder` | The setting's value is a path string of that kind |
-| `pathBase` | `document` (default), `checkout` | What a relative value resolves against |
+| `pathBase` | `document` (default), `workspace` | What a relative value resolves against |
 | `pathMustExist` | `true` (default), `false` | Whether the path must already exist with the declared kind; `false` suits an output location |
 
 Resolution of the winning value:
 
 - With `pathBase: document`, a relative path resolves against the directory of the document that supplied it; a declaration default resolves against the declaration's directory. A layer therefore replaces a shipped file by naming another one kept beside its own configuration.
-- With `pathBase: checkout`, a relative path resolves against the checkout root, whichever layer supplied it. Without a workspace such a value fails with path-denied.
-- A value beginning with `~/` resolves against the principal's home directory. It and an absolute path are allowed only from a privileged source.
-- Environment and invocation values with `pathBase: document` require an explicitly supplied trusted base.
-- Relative path semantics MUST NOT depend on the process working directory.
+- With `pathBase: workspace`, a relative path resolves against the checkout root, whichever layer supplied it. Where there is no checkout it resolves against the directory the request is resolved for, so that an application with a relative output folder still works in a scratch directory.
+- A value beginning with `~/` resolves against the principal's home directory, and fails with path-denied when there is none. It and an absolute path are allowed only from a privileged source.
+- Environment and invocation values with `pathBase: document` require a trusted base directory supplied with the request; without one a relative value fails with path-denied.
+- Relative path semantics MUST NOT depend on the resolver's own working directory. The directory a request is resolved for is an explicit input of the request.
 
-A value from a shared source MUST stay, after canonicalization, inside the directory it resolves against. A value that is not allowed, escapes, or does not exist with the declared kind when it must, fails the load with path-denied (or invalid-value for a wrong kind): a path setting that does not resolve is not configured, and there is no silent fallback to a lower value. Where the path need not exist, containment is checked on its nearest existing ancestor.
+A value from a shared source MUST stay, after canonicalization, inside the directory it resolves against. A value that is not allowed or escapes fails the load with path-denied. A value that must exist and does not, or exists with the wrong kind, fails it with invalid-value. Either way a path setting that does not resolve is not configured, and there is no silent fallback to a lower value. Where the path need not exist, containment is checked on its nearest existing ancestor.
 
 The resolver returns the absolute normalized path and its provenance. It does not read or merge file contents, and the contents are only as trusted as the layer that named the file. Consumers must enforce containment when actually opening a file, including nested accesses within folders. Output destinations and executable files require separate policy; an input file grant is not an execution grant.

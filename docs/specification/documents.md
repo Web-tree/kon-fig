@@ -50,7 +50,7 @@ The trusted declaration defines component ID, schema version, structural schema,
 }
 ```
 
-See [declaration schema](../../schemas/declaration.schema.json). The structural schema uses JSON Schema Draft 2020-12. Full validation is required for the core profile; format is annotation-only unless a supported assertion vocabulary is declared. Format 1 supports `$ref` only as a JSON Pointer fragment into the same schema (`#` or `#/…`); `$anchor`, `$dynamicRef`, `$dynamicAnchor` and `$id` in a subschema are unsupported. Unsupported vocabularies, unsupported keywords of this kind and unresolved references MUST fail. Schema annotations never materialize defaults; the separate defaults object does.
+See [declaration schema](../../schemas/declaration.schema.json). The structural schema uses JSON Schema Draft 2020-12: it MUST declare that dialect in `$schema` and MUST have `type: object` at its root. Full validation is required for the core profile; format is annotation-only unless a supported assertion vocabulary is declared. Format 1 supports `$ref` only as a JSON Pointer fragment into the same schema (`#` or `#/…`); `$anchor`, `$dynamicRef`, `$dynamicAnchor` and `$id` in a subschema are unsupported. Unsupported vocabularies, unsupported keywords of this kind and unresolved references MUST fail. Schema annotations never materialize defaults; the separate defaults object does.
 
 Conditional requirements use the schema's own keywords (`if`/`then`/`else`, `dependentRequired`, `dependentSchemas`); format 1 adds no condition language of its own.
 
@@ -78,7 +78,7 @@ Relaxed validation cannot accept every partial document of every schema: a schem
 | `description` | Text for people and editors |
 | `allowedScopes` | The only scopes that may write this location |
 | `recommendedScope` | Where an editor should offer to store it; advisory |
-| `personal` | The person's own answer: the `context-shared` and `project-shared` scopes may not write it, and exports omit it |
+| `personal` | The person's own answer: only a privileged layer may write it, and exports omit it |
 | `securitySensitive` | A location whose value decides where data or secrets go; only privileged sources may write it |
 | `atomic` | An object here replaces the lower object whole instead of merging |
 | `pathKind`, `pathBase`, `pathMustExist` | The value is a [file or folder path](files.md#file-and-folder-values) |
@@ -86,7 +86,7 @@ Relaxed validation cannot accept every partial document of every schema: a schem
 Rules:
 
 - A restriction (`allowedScopes`, `personal`, `securitySensitive`) on a location applies to all its descendants. Metadata on a descendant can narrow it and cannot widen it: the scopes allowed at a location are the intersection of every `allowedScopes` on it and its ancestors.
-- A layer operation writes a location when it sets a value there, or replaces or removes an ancestor of it. Replacing or removing an object therefore counts as writing every restricted location beneath it.
+- A layer operation writes a location when it sets, removes or restores a value there, or replaces, removes or restores an ancestor of it. Replacing or removing an object therefore counts as writing every restricted location beneath it. Declaration defaults are not layer operations and are not restricted.
 - An operation a scope is not allowed to make is discarded and reported, never applied; see [authority](security.md#baseline-policy). When a restriction on a location excludes the scope, an object merged into that location is discarded there as a whole.
 - `atomic` applies at its exact location. Unset and default-restoration pointers MUST NOT target a strict descendant of an atomic location: an atomic object changes only as a whole.
 - `recommendedScope` never overrides policy. A declaration is invalid if a `recommendedScope` is excluded by the `allowedScopes` or `personal` restrictions that apply to it.
