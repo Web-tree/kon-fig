@@ -23,4 +23,12 @@ bun test        # conformance fixtures against the reference resolver, plus repo
 bun run check   # documentation navigation and links
 ```
 
+## Website
+
+`web/` is the [kon-fig.com](https://kon-fig.com) landing page, a TanStack Start app deployed by the Webtree release workflow (`.github/workflows/release.yml`, claim in `infra/k8s/`). Only changes under `web/` and the build files release it; the specification has no release tags of its own.
+
+```sh
+bun run --filter konfig-web dev   # http://localhost:3000
+```
+
 License: [MIT](LICENSE). See [governance](docs/project/governance.md) for details.

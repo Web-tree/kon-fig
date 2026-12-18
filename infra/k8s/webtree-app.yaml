@@ -1,0 +1,41 @@
+# One claim renders every environment: per-env namespace kon-fig-<env>,
+# the web Knative service, Ingress + TLS. Serves the site in web/ at kon-fig.com.
+# Schema: webtree-dev-standards-k8s crossplane/xrds/webtree-app.yaml.
+apiVersion: webtree.org/v1alpha1
+kind: WebtreeApp
+metadata:
+  name: kon-fig
+  # Admission requires <appName>-control for a claim with environments.
+  namespace: kon-fig-control
+spec:
+  appName: kon-fig
+  domain: kon-fig.com
+  wwwRedirect: true
+  # No API, database or Zero cache in any environment.
+  webOnly: true
+  web:
+    image: ghcr.io/web-tree/kon-fig/web
+  promotion:
+    enabled: true
+    repoURL: https://github.com/Web-tree/kon-fig.git
+    argocdApp: kon-fig-apps
+    # web-only has no version endpoint, so this is staging's only check:
+    # web/e2e/ runs in ghcr.io/web-tree/kon-fig/e2e-runner.
+    smoke:
+      specs:
+        - smoke.e2e.ts
+  # Written only by Kargo; yaml-update creates no keys, so every one must
+  # exist. Seed with the first release's tags.
+  imagePins:
+    production:
+      web: ghcr.io/web-tree/kon-fig/web:v0.1.0
+    staging:
+      web: ghcr.io/web-tree/kon-fig/web:v0.1.0
+  environments:
+    - name: production
+      size: small
+    - name: staging
+      size: small
+    - name: preview
+      type: preview
+      repo: Web-tree/kon-fig

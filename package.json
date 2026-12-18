@@ -3,14 +3,20 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "web"
+  ],
   "scripts": {
+    "build": "turbo run build",
     "check": "bun scripts/check-docs.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && bun run --filter konfig-web typecheck"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "ajv": "^8.20.0",
+    "turbo": "^2.11.2",
     "typescript": "^7.0.2"
   }
 }

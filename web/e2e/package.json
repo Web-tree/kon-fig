@@ -1,0 +1,11 @@
+{
+  "name": "konfig-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "playwright test --project=chromium"
+  },
+  "dependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

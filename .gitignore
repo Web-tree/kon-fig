@@ -1,1 +1,4 @@
 node_modules/
+.rw/
+dist/
+.turbo/

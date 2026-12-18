@@ -1,0 +1,17 @@
+# Grades this repo against the tanstack-web rules in webtree-dev-standards-k8s.
+# The action SHA must equal the tanstack-web module ref in weaver.yaml (and
+# weaver.lock); bump them together.
+name: Weaver check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: arc-runner-nano
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Web-tree/webtree-dev-standards-k8s/.github/actions/weaver-check@b8fe803095f88025e59170422d6e708081d43579

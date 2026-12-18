@@ -1,0 +1,37 @@
+# release.yml's `closed` half, in its own file so its runs never share a
+# concurrency group with the release on main (a closed PR's ref is main).
+name: Release Preview Cleanup
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+    # >>> preview-scope: paths (identical to release.yml; narrower leaks R2 preview assets)
+    paths:
+      - 'web/**'
+      - '!**/*.md'
+      - 'package.json'
+      - 'bunfig.toml'
+      - 'turbo.json'
+      - 'bun.lock'
+      - 'infra/k8s/webtree-app.yaml'
+      - 'release-please-config.json'
+      - '.release-please-manifest.json'
+    # <<< preview-scope: paths
+
+concurrency:
+  group: release-preview-cleanup-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    # >>> preview-scope: guard (identical to release.yml)
+    if: >-
+      ${{ !startsWith(github.head_ref, 'release-please--')
+       && !startsWith(github.head_ref, 'bot/infra-bump-') }}
+    # <<< preview-scope: guard
+    uses: Web-tree/webtree-dev-standards-k8s/.github/workflows/monorepo-release.yml@main
+    with:
+      config-path: infra/k8s/webtree-app.yaml
+      web-path: web
+    secrets: inherit

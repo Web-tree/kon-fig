@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "061452a604bcaf02ee2c1343b159d966c9b72e9f",
+  "separate-pull-requests": false,
+  "include-component-in-tag": true,
+  "tag-separator": "-",
+  "packages": {
+    "web": {
+      "package-name": "web",
+      "component": "web",
+      "release-type": "node",
+      "changelog-path": "CHANGELOG.md",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": false,
+      "initial-version": "0.1.0"
+    }
+  }
+}

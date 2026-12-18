@@ -1,0 +1,61 @@
+# Calls monorepo-release.yml in webtree-dev-standards-k8s: release-please,
+# CDN upload, image push, claim bump, PR previews. Releases the kon-fig.com
+# site in web/; the specification is not released by this workflow.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    # Generous on purpose: a release that never fires ships nothing.
+    paths:
+      - 'web/**'
+      - 'package.json'
+      - 'bunfig.toml'
+      - 'turbo.json'
+      - 'bun.lock'
+      - 'infra/k8s/webtree-app.yaml'
+      - 'release-please-config.json'
+      - '.release-please-manifest.json'
+      - '.github/workflows/release.yml'
+  pull_request:
+    branches: [main]
+    # NO `closed`: a closed PR runs with github.ref=refs/heads/main and would
+    # cancel the real main release. Cleanup is release-preview-cleanup.yml.
+    types: [opened, synchronize, reopened]
+    # >>> preview-scope: paths (keep identical in release-preview-cleanup.yml)
+    paths:
+      - 'web/**'
+      - '!**/*.md'
+      - 'package.json'
+      - 'bunfig.toml'
+      - 'turbo.json'
+      - 'bun.lock'
+      - 'infra/k8s/webtree-app.yaml'
+      - 'release-please-config.json'
+      - '.release-please-manifest.json'
+    # <<< preview-scope: paths
+
+# Must differ from the callee's group, or the run deadlocks. Never cancel on
+# main: a half-cancelled release pins tags that were never built.
+concurrency:
+  group: release-caller-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release:
+    # >>> preview-scope: guard (keep identical in release-preview-cleanup.yml)
+    if: >-
+      ${{ !startsWith(github.head_ref, 'release-please--')
+       && !startsWith(github.head_ref, 'bot/infra-bump-') }}
+    # <<< preview-scope: guard
+    uses: Web-tree/webtree-dev-standards-k8s/.github/workflows/monorepo-release.yml@main
+    with:
+      config-path: infra/k8s/webtree-app.yaml
+      web-path: web
+      # Kargo gates deploys, so every releasable merge cuts a release.
+      # Needs a main ruleset in infrastructure tf/team/rulesets.tf.
+      auto-merge-release-pr: true
+      # The smoke runner rides the web release, so every web tag gets a runner tag.
+      e2e-runner-path: web
+      e2e-runner-dockerfile: web/e2e/Dockerfile
+    secrets: inherit

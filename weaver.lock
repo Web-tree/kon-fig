@@ -1,0 +1,9 @@
+version: "1"
+modules:
+  tanstack-web:
+    source: "https://github.com/Web-tree/webtree-dev-standards-k8s.git"
+    ref: b8fe803095f88025e59170422d6e708081d43579
+    resolved_commit: b8fe803095f88025e59170422d6e708081d43579
+    checksum: ""
+    path: weaver/tanstack-web
+plugins: {}

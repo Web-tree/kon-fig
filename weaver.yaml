@@ -1,0 +1,12 @@
+version: "1"
+modules:
+  # Pinned by commit: the weaver-check action seeds this module from its own
+  # download, so it must be called at the same SHA.
+  - name: tanstack-web
+    source: https://github.com/Web-tree/webtree-dev-standards-k8s.git
+    ref: "b8fe803095f88025e59170422d6e708081d43579"
+    path: weaver/tanstack-web
+apps:
+  - name: kon-fig
+    module: tanstack-web
+    path: .
